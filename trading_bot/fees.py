@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Decimal
 from math import isfinite
 from pathlib import Path
@@ -43,6 +43,16 @@ class FeeSchedule(Protocol):
         self, target_distance: float, quantity: float, *, entry_price: float | None = None
     ) -> bool: ...
 
+    def with_profit_multiple(self, multiple: float) -> FeeSchedule:
+        """Same fees with a different fee-rule multiple (per stage)."""
+        ...
+
+
+def _check_multiple(multiple: float) -> float:
+    if not isfinite(multiple) or multiple < 0:
+        raise ValueError("profit_to_fee_multiple must be finite and non-negative")
+    return float(multiple)
+
 
 @dataclass(frozen=True)
 class FeeModel:
@@ -77,6 +87,9 @@ class FeeModel:
     @property
     def verified(self) -> bool:
         return False
+
+    def with_profit_multiple(self, multiple: float) -> FeeModel:
+        return replace(self, profit_to_fee_multiple=_check_multiple(multiple))
 
     def order_fee(
         self, quantity: float, *, price: float | None = None, side: str | None = None
@@ -239,6 +252,8 @@ class TigerFeeModel:
     the (still float-based) callers until ROADMAP items 6 and 8."""
 
     config: TigerFeeConfig
+    # Per-stage override of the config's profit rule (see stages.yaml).
+    profit_multiple_override: float | None = None
 
     @classmethod
     def from_mapping(cls, raw: Any) -> TigerFeeModel:
@@ -258,7 +273,12 @@ class TigerFeeModel:
 
     @property
     def profit_to_fee_multiple(self) -> float:
+        if self.profit_multiple_override is not None:
+            return self.profit_multiple_override
         return float(self.config.profit_rule.min_expected_profit_to_round_trip_fees)
+
+    def with_profit_multiple(self, multiple: float) -> TigerFeeModel:
+        return replace(self, profit_multiple_override=_check_multiple(multiple))
 
     @property
     def is_unconfigured(self) -> bool:

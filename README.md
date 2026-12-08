@@ -46,6 +46,8 @@ Live mode requires both `LIVE_TRADING=true` in `.env` and `--confirm-live`; even
 
 ## Stages and reporting
 
+`trading_bot/config/stages.yaml` lists the capital stages: Stage 1 paper $1,000, Stage 2 paper $2,000, then live $100, $200 and $500. Each stage has its own fee rule (`profit_to_fee_multiple`): paper stages take a trade when its expected profit at least covers the round-trip fees (1x), live stages require at least twice the fees (2x), and the loader rejects any live stage below 2x. `backtest` and `validate-strategy` run under `--stage` (default `Stage 1`) and report the stage, its mode and the fee rule used.
+
 `promotion_report` reports every configurable criterion and recommends only the next stage. It says `DO NOT ADD FUNDS` after a losing recent period or while in drawdown. Stage deposits and withdrawals are kept in a separate SQLite ledger, not included in trading P&L. The stage history schema is available for recording manual promotion decisions; nothing promotes a strategy or moves funds automatically.
 
 ## Vibe-Trading safety

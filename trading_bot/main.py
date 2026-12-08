@@ -11,6 +11,7 @@ from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
 from trading_bot.review.report import write_review
+from trading_bot.stages.config import find_stage, load_stages
 from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.spec_engine import load_spec
 
@@ -42,7 +43,13 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("--spec", required=True)
     backtest.add_argument("--csv", required=True)
     backtest.add_argument("--symbol")
-    backtest.add_argument("--starting-equity", type=float, default=100.0)
+    backtest.add_argument(
+        "--starting-equity",
+        type=float,
+        default=None,
+        help="override the stage's starting equity (the stage's fee rule still applies)",
+    )
+    backtest.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     backtest.add_argument(
         "--allow-zero-fees",
         action="store_true",
@@ -54,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("name")
     validator.add_argument("--csv", required=True)
     validator.add_argument("--symbol")
+    validator.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     sub.add_parser("list-strategies")
     review = sub.add_parser("review")
     review.add_argument("--output", default="reports/end-of-day.md")
@@ -85,16 +93,32 @@ def main(argv: list[str] | None = None) -> int:
         if fees.is_unconfigured and not allow_zero:
             print(ZERO_FEES_MESSAGE, file=sys.stderr)
             return 2
+        try:
+            stage = find_stage(load_stages(), args.stage)
+        except ValueError as error:
+            print(f"Refused: {error}", file=sys.stderr)
+            return 2
+        # The stage decides the fee rule (paper 1x, live 2x) and starting equity.
+        fees = fees.with_profit_multiple(stage.profit_to_fee_multiple)
+        stage_info = {
+            "stage": stage.name,
+            "stage_mode": stage.mode,
+            "profit_to_fee_multiple": stage.profit_to_fee_multiple,
+        }
         bars = CSVDataSource(args.csv).bars(getattr(args, "symbol", None))
         if not bars:
             raise ValueError("CSV contains no matching bars")
         if args.command == "validate-strategy":
-            result = validate_strategy(args.name, bars, fees=fees)
-            print(json.dumps(result, indent=2, allow_nan=False))
+            result = validate_strategy(
+                args.name, bars, fees=fees, starting_equity=stage.starting_equity
+            )
+            print(json.dumps({**stage_info, **result}, indent=2, allow_nan=False))
             return 0 if result["status"] == "BACKTEST_PASS" else 1
         spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
-        report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=fees)
+        equity = args.starting_equity if args.starting_equity is not None else stage.starting_equity
+        report = run_backtest(spec, bars, starting_equity=equity, fees=fees)
         output = {
+            **stage_info,
             "fees_configured": not fees.is_unconfigured,
             "fees_verified": fees.verified,
             **report.to_dict(),

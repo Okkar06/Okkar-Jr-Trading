@@ -1,9 +1,19 @@
+# Capital stages. The bot only REPORTS against these (promotion_report); moving
+# between stages, depositing and enabling live mode are manual human actions.
+#
+# profit_to_fee_multiple: a trade is taken only if its expected profit at the
+# target is at least this multiple of the real round-trip fees.
+#   - paper stages: 1.0 (profit must at least cover fees), so the bot trades
+#     at small paper sizes and the net-of-fee results show the real cost.
+#   - live stages: 2.0 or more. The loader rejects any live stage below 2.0.
+# Human decision 2026-12-08: Stage 1 paper 100 -> 1000, Stage 2 paper
+# 500 -> 2000, paper fee rule 1x, live 2x. See docs/handoff/011-stage-fee-rules.md.
 stages:
-  - {name: "Stage 1", mode: paper, starting_equity: 100}
-  - {name: "Stage 2", mode: paper, starting_equity: 500}
-  - {name: "Stage 3", mode: live, starting_equity: 100}
-  - {name: "Stage 4", mode: live, starting_equity: 200}
-  - {name: "Stage 5", mode: live, starting_equity: 500}
+  - {name: "Stage 1", mode: paper, starting_equity: 1000, profit_to_fee_multiple: 1.0}
+  - {name: "Stage 2", mode: paper, starting_equity: 2000, profit_to_fee_multiple: 1.0}
+  - {name: "Stage 3", mode: live, starting_equity: 100, profit_to_fee_multiple: 2.0}
+  - {name: "Stage 4", mode: live, starting_equity: 200, profit_to_fee_multiple: 2.0}
+  - {name: "Stage 5", mode: live, starting_equity: 500, profit_to_fee_multiple: 2.0}
 later_live_steps: []
 short_margin_minimum: 2000
 promotion:
