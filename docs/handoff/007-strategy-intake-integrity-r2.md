@@ -82,4 +82,20 @@ Stage: `.gitleaks.toml`.
 None.
 
 ## Copilot review
-<!-- left empty for Copilot -->
+- Branch verified: `fix/strategy-intake-integrity`.
+- Review: no code or trading-safety issue found. The Gitleaks configuration extends the default rules; every allowlisted folder matched `.gitignore`, and no tracked files were found under any allowlisted path.
+- Checks:
+  - `gitleaks dir . --redact=100 --no-banner`: PASS, no leaks found.
+  - `gitleaks git . --redact=100 --no-banner`: PASS, 40 commits scanned, no leaks found.
+  - `gitleaks detect --redact=100 --no-banner`: PASS, 40 commits scanned, no leaks found.
+  - External scratch probe: PASS, exactly one `github-pat` finding in `settings_probe.py`; the `.venv` copy was skipped. Scratch files were removed.
+  - `ruff check .` and `ruff format --check .`: PASS; 86 files formatted.
+  - `mypy trading_bot`: PASS, 44 source files.
+  - `pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=77`: PASS, 188 passed, 78.57% coverage.
+  - `bandit -r trading_bot -ll`: PASS, no issues.
+  - `pip-audit`: no known vulnerabilities; the unpublished local package could not be audited.
+  - GitHub PR checks: PASS, 2/2.
+  - CodeQL: not run; the CLI is unavailable and no CodeQL workflow is configured.
+- Issues: none affecting the requested review gates.
+- Commits: `d1aeb7e6118464bd174b2b3e01bdeb101100a944` (strategy intake) and `52d47cbbd1116ee9e7e9da58399bd66abf2a69e4` (Gitleaks config).
+- PR: https://github.com/Okkar06/Okkar-Jr-Trading/pull/15
