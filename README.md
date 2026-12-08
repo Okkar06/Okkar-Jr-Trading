@@ -21,7 +21,7 @@ ruff check .
 
 Edit `trading_bot/config/universe.yaml` to change the fixed liquid-stock/ETF watchlist. Risk limits and staged capital steps live in `risk_limits.yaml` and `stages.yaml`. All session logic uses `America/New_York`; the calendar implements common US exchange holidays and standard early closes.
 
-**Before any simulation or trading**, fill in `trading_bot/config/fees.yaml` with the minimum per-order fee for your region, per-share commissions, regulatory charges, and slippage assumptions. Zero fees in the checked-in file are placeholders, not an assertion that Tiger trades are free. The same `FeeModel` is used by paper simulation and backtests; profit/loss is net of fees.
+**Before any simulation or trading**, fill in `trading_bot/config/fees.yaml` with the minimum per-order fee for your region, per-share commissions, regulatory charges, and slippage assumptions. Zero fees in the checked-in file are placeholders, not an assertion that Tiger trades are free. While every fee value is zero, `validate-strategy` refuses to run (it would also use up the strategy's one-time holdout), and `backtest` refuses unless you pass `--allow-zero-fees`, which marks the output `"fees_configured": false` with a warning. The same `FeeModel` is used by paper simulation and backtests; profit/loss is net of fees.
 
 ## Backtesting and strategy workflow
 

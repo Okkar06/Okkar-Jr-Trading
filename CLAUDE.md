@@ -35,7 +35,8 @@ Use the project venv (`.venv`, Python 3.11; create with
 - Security: bandit -r trading_bot -ll && pip-audit && gitleaks detect --no-banner
 - Backtest sample: python -m trading_bot.main backtest
   --spec trading_bot/strategies/specs/opening_range_breakout.yaml
-  --csv tests/data/sample_bars.csv --symbol AAPL
+  --csv tests/data/sample_bars.csv --symbol AAPL --allow-zero-fees
+  (the flag is needed while fees.yaml is all zeros; validate-strategy refuses then)
 
 ## Layout
 trading_bot/: config/ (settings.py + YAML), data/, strategies/ (spec_engine,

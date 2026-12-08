@@ -14,6 +14,14 @@ from trading_bot.review.report import write_review
 from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.spec_engine import load_spec
 
+ZERO_FEES_MESSAGE = (
+    "Refused: fees are not configured (every value in trading_bot/config/fees.yaml "
+    "is zero), so results would ignore fees. Fill in the fee schedule first. "
+    "For a quick look only, `backtest --allow-zero-fees` runs anyway and marks "
+    "the output; validate-strategy has no override."
+)
+ZERO_FEES_WARNING = "Fees are zero placeholders: results ignore fees and are not realistic."
+
 
 def _universe() -> set[str]:
     return set(load_yaml(ROOT / "trading_bot/config/universe.yaml")["symbols"])
@@ -36,6 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("--csv", required=True)
     backtest.add_argument("--symbol")
     backtest.add_argument("--starting-equity", type=float, default=100.0)
+    backtest.add_argument(
+        "--allow-zero-fees",
+        action="store_true",
+        help="run even though fees.yaml is all zeros (output is marked unrealistic)",
+    )
     importer = sub.add_parser("import-strategy")
     importer.add_argument("spec")
     validator = sub.add_parser("validate-strategy")
@@ -68,16 +81,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name}: {item['version']} {item['status']}")
         return 0
     if args.command in {"backtest", "validate-strategy"}:
+        fees = _fee_model()
+        allow_zero = args.command == "backtest" and args.allow_zero_fees
+        if fees.is_unconfigured and not allow_zero:
+            print(ZERO_FEES_MESSAGE, file=sys.stderr)
+            return 2
         bars = CSVDataSource(args.csv).bars(getattr(args, "symbol", None))
         if not bars:
             raise ValueError("CSV contains no matching bars")
         if args.command == "validate-strategy":
-            result = validate_strategy(args.name, bars, fees=_fee_model())
+            result = validate_strategy(args.name, bars, fees=fees)
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["status"] == "BACKTEST_PASS" else 1
         spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
-        report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=_fee_model())
-        print(json.dumps(report.to_dict(), indent=2, allow_nan=False))
+        report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=fees)
+        output = {"fees_configured": not fees.is_unconfigured, **report.to_dict()}
+        if fees.is_unconfigured:
+            output = {"warning": ZERO_FEES_WARNING, **output}
+        print(json.dumps(output, indent=2, allow_nan=False))
         return 0
     if args.command == "promotion_report":
         result = promotion_report(
