@@ -126,4 +126,5 @@ Commits:
 - `2821384fa246ae201ff9d66fc3a5a60da96f4bff` — `fix(execution): reject close orders on the wrong side of a position`
 - `34b8f1aa2809792542d0cb1f9f2c3bf800afb587` — `docs(handoff): reflect merged 005 review PR`
 
-PR: [#13](https://github.com/Okkar06/Okkar-Jr-Trading/pull/13).
+Implementation PR: [#13](https://github.com/Okkar06/Okkar-Jr-Trading/pull/13) (merged).
+Handoff review follow-up: [#14](https://github.com/Okkar06/Okkar-Jr-Trading/pull/14).
