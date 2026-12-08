@@ -4,6 +4,7 @@ import yaml
 from trading_bot import main
 from trading_bot.intake import pipeline
 from trading_bot.intake.pipeline import eligible_strategies
+from trading_bot.strategies.spec_engine import StrategySpec, spec_fingerprint
 
 
 def test_live_requires_both_guards(monkeypatch):
@@ -58,19 +59,47 @@ def test_strategy_version_change_resets_status(tmp_path, monkeypatch):
 
 
 def test_paper_and_live_strategy_approval_threshold(tmp_path, monkeypatch):
+    # Since ROADMAP 0.7, eligibility also requires the spec file on disk to match
+    # the approved content fingerprint, so the setup writes real specs.
+    specs_dir = tmp_path / "specs"
+    specs_dir.mkdir()
+    fingerprints = {}
+    for name in ("candidate", "paper", "live"):
+        spec = {
+            "name": name,
+            "version": "1",
+            "description": "test",
+            "source": {"tool": "manual"},
+            "timeframe": "1min",
+            "universe": "default",
+            "allowed_regimes": ["CALM_TREND"],
+            "indicators": [{"id": "ma", "type": "SMA", "params": {"period": 2}}],
+            "entry": [{"left": "close", "operator": ">", "right": "ma"}],
+            "exit": {
+                "stop_loss": {"type": "percent", "value": 0.01},
+                "take_profit": {"type": "percent", "value": 0.02},
+            },
+            "side": "long",
+        }
+        (specs_dir / f"{name}.yaml").write_text(yaml.safe_dump(spec))
+        fingerprints[name] = spec_fingerprint(StrategySpec.model_validate(spec))
     registry = tmp_path / "registry.yaml"
     registry.write_text(
         yaml.safe_dump(
             {
                 "strategies": {
-                    "candidate": {"status": "CANDIDATE"},
-                    "paper": {"status": "PAPER_APPROVED"},
-                    "live": {"status": "LIVE_APPROVED"},
+                    "candidate": {
+                        "status": "CANDIDATE",
+                        "content_sha256": fingerprints["candidate"],
+                    },
+                    "paper": {"status": "PAPER_APPROVED", "content_sha256": fingerprints["paper"]},
+                    "live": {"status": "LIVE_APPROVED", "content_sha256": fingerprints["live"]},
                 }
             }
         )
     )
     monkeypatch.setattr(pipeline, "REGISTRY", registry)
+    monkeypatch.setattr(pipeline, "SPECS_DIR", specs_dir)
     assert set(eligible_strategies("paper")) == {"paper", "live"}
     assert eligible_strategies("live") == ["live"]
 

@@ -27,9 +27,9 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 | 0.2 | Untrack graphify-out | done | `git rm -r --cached graphify-out`; nothing under graphify-out/ is tracked. |
 | 0.3 | SAFETY: calendar hotfix | done | Regression tests for 2024-11-29 (13:00 close), 2021-12-31 (open), and a Friday the 22nd in November (normal close). Flatten happens a configured number of minutes before an early close. |
 | 0.4 | SAFETY: risk inputs fail closed | done | `data_age_seconds`, `halted`, `fees_ok` and `regime` are required arguments in `RiskEngine.assess_entry` and `TradeExecutor.enter`; tests show that omitting them cannot approve an order. |
-| 0.5 | SAFETY: flatten every symbol | in review | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
-| 0.6 | SAFETY: broker close-side validation | in review | `sell` only closes longs, `cover` only closes shorts; tests for both mismatches. |
-| 0.7 | Security: strategy name and spec hash | todo | Spec `name` matches a strict slug pattern (path traversal test). Registry stores a content hash, and any content change without a version bump resets the status to `CANDIDATE`. |
+| 0.5 | SAFETY: flatten every symbol | done | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
+| 0.6 | SAFETY: broker close-side validation | done | `sell` only closes longs, `cover` only closes shorts; tests for both mismatches. |
+| 0.7 | Security: strategy name and spec hash | in review | Spec `name` matches a strict slug pattern (path traversal test). Registry stores a content hash, and any content change without a version bump resets the status to `CANDIDATE`. |
 | 0.8 | SAFETY: unconfigured fees | todo | Behavior decided by the human (refuse, or require an explicit flag) when fees.yaml is all zeros; tests cover it. |
 
 ## Features (kickoff Part E order)
