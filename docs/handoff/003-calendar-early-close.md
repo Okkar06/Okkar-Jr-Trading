@@ -105,4 +105,35 @@ SAFETY-CRITICAL: yes
 2. Next is **0.4** (risk inputs fail closed: `data_age_seconds` and `halted` become required). It's a SAFETY item, so I'll show you the plan first.
 
 ## Copilot review
-<!-- left empty for Copilot -->
+**Result: PASS.** Reviewed all handoff files against `docs/PLAN.md`,
+`CLAUDE.md`, and the trading-safety rules. No existing test was modified,
+skipped, or weakened; no risk, fee, or stage defaults changed. The reference
+calendar is dev-only, with no import under `trading_bot/`; no secrets, unsafe
+YAML, or network calls were introduced. Normal-day entries and 15:50 flatten
+behavior remain covered.
+
+### Checks
+- Dependency install: PASS (`pip`, `setuptools`, `wheel`, and all project extras).
+- `ruff check .`: PASS.
+- `ruff format --check .`: PASS (72 files).
+- `mypy trading_bot`: PASS (43 source files).
+- `pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=60`:
+  PASS, 54 passed, 60.21% coverage.
+- `bandit -r trading_bot -ll`: PASS, no findings.
+- `pip-audit`: PASS, no known vulnerabilities; the local project is not on
+  PyPI and was skipped.
+- `gitleaks detect --no-banner`: NOT RUN; gitleaks is not installed locally.
+
+### Regression-test revert
+Stashed only `trading_bot/market.py` and ran `pytest -q tests/safety`:
+**32 failed, 2 passed**, as expected without the calendar fix. `git stash pop`
+succeeded and the restored `market.py` SHA-256 matched its pre-stash value.
+
+### Issues
+One redundant duplicate January weekday entry in `market_holidays` was found
+and removed before the main commit; this did not change behavior. No
+outstanding issues.
+
+### Commits and PR
+- `abef6400ce2bfbc63299a012926417b5fb402997` — calendar safety fix.
+- PR [#9](https://github.com/Okkar06/Okkar-Jr-Trading/pull/9) — merged.
