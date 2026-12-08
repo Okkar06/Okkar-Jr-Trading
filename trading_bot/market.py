@@ -70,14 +70,21 @@ def session_close(day: date) -> time:
         return time(13)
     if day.month == 12 and day.day == 24 and day.weekday() < 5:
         return time(13)
-    if day.month == 7 and day.day == 3 and day.weekday() < 5 and date(day.year, 7, 4).weekday() not in (5, 6):
+    if (
+        day.month == 7
+        and day.day == 3
+        and day.weekday() < 5
+        and date(day.year, 7, 4).weekday() not in (5, 6)
+    ):
         return time(13)
     return time(16)
 
 
 def market_is_open(when: datetime) -> bool:
     local = _local(when)
-    return is_trading_day(local.date()) and time(9, 30) <= local.time().replace(tzinfo=None) < session_close(local.date())
+    return is_trading_day(local.date()) and time(9, 30) <= local.time().replace(
+        tzinfo=None
+    ) < session_close(local.date())
 
 
 def entry_time_allowed(
@@ -86,7 +93,9 @@ def entry_time_allowed(
     local = _local(when)
     if not market_is_open(local):
         return False
-    opening = datetime.combine(local.date(), time(9, 30), ET) + timedelta(minutes=minutes_after_open)
+    opening = datetime.combine(local.date(), time(9, 30), ET) + timedelta(
+        minutes=minutes_after_open
+    )
     closing = datetime.combine(local.date(), session_close(local.date()), ET) - timedelta(
         minutes=minutes_before_close
     )
@@ -96,4 +105,6 @@ def entry_time_allowed(
 def flatten_due(when: datetime, flatten_at: time = time(15, 50)) -> bool:
     local = _local(when)
     close = session_close(local.date())
-    return is_trading_day(local.date()) and local.time().replace(tzinfo=None) >= min(flatten_at, close)
+    return is_trading_day(local.date()) and local.time().replace(tzinfo=None) >= min(
+        flatten_at, close
+    )

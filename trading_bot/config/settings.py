@@ -28,7 +28,7 @@ class Settings(BaseModel):
     settled_cash_only: bool = True
 
     @classmethod
-    def from_env(cls, env_file: Path | None = None) -> "Settings":
+    def from_env(cls, env_file: Path | None = None) -> Settings:
         values: dict[str, Any] = {}
         path = env_file or ROOT / ".env"
         if path.exists():
@@ -48,5 +48,6 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
     with Path(path).open(encoding="utf-8") as file:
         result = yaml.safe_load(file) or {}
     if not isinstance(result, dict):
-        raise ValueError(f"Expected a YAML mapping in {path}")
+        # Callers rely on ValueError for every invalid-config case.
+        raise ValueError(f"Expected a YAML mapping in {path}")  # noqa: TRY004
     return result

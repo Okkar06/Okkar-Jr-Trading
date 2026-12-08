@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class BrokerInterface(Protocol):
@@ -6,4 +6,6 @@ class BrokerInterface(Protocol):
 
     def positions(self) -> dict[str, float]: ...
 
-    def submit_market_order(self, symbol: str, side: str, quantity: float, next_bar_open: float) -> dict: ...
+    def submit_market_order(
+        self, symbol: str, side: str, quantity: float, next_bar_open: float
+    ) -> dict[str, Any]: ...

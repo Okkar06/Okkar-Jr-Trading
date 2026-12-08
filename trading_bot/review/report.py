@@ -1,8 +1,15 @@
 from pathlib import Path
 
 
-def write_review(path: str | Path, *, trades: list[dict], net_pnl: float, fees: float,
-                 strategy_results: dict[str, float], issues: list[str]) -> Path:
+def write_review(
+    path: str | Path,
+    *,
+    trades: list[dict],
+    net_pnl: float,
+    fees: float,
+    strategy_results: dict[str, float],
+    issues: list[str],
+) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     lines = [

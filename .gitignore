@@ -1,10 +1,38 @@
+# Secrets and credentials (never commit)
 .env
-.venv/
-__pycache__/
-.pytest_cache/
-.ruff_cache/
-*.py[cod]
+.env.*
+!.env.example
+*.pem
+*private_key*
+tiger_openapi_config.properties
+secrets/
+
+# Local data, databases and logs
 *.db
 *.sqlite*
-reports/
+data/*.db
 data/cache/
+logs/
+*.log
+reports/
+
+# Tooling output
+graphify-out/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+*.egg-info/
+build/
+dist/
+
+# Claude Code local-only settings
+.claude/settings.local.json
+

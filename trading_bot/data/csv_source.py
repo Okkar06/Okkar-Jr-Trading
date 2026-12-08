@@ -18,7 +18,8 @@ class CSVDataSource:
             bar_symbol = row.get("symbol", symbol)
             if symbol and bar_symbol and bar_symbol.upper() != symbol.upper():
                 continue
-            timestamp = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+            # Python 3.11+ parses a trailing "Z" as UTC.
+            timestamp = datetime.fromisoformat(row["timestamp"])
             if timestamp.tzinfo is None or timestamp.utcoffset() is None:
                 raise ValueError("CSV timestamps must include a timezone offset")
             values = {key: float(row[key]) for key in ("open", "high", "low", "close", "volume")}

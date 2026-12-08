@@ -16,16 +16,16 @@ def trading_time(hour=10, minute=0, day=3, month=1):
 
 
 def assess(risk, **overrides):
-    values = dict(
-        symbol="AAPL",
-        side="long",
-        quantity=1,
-        price=10,
-        equity=100,
-        daily_pnl=0,
-        open_positions={},
-        when=trading_time(),
-    )
+    values = {
+        "symbol": "AAPL",
+        "side": "long",
+        "quantity": 1,
+        "price": 10,
+        "equity": 100,
+        "daily_pnl": 0,
+        "open_positions": {},
+        "when": trading_time(),
+    }
     values.update(overrides)
     return risk.assess_entry(**values)
 
@@ -61,12 +61,25 @@ def test_entry_windows_and_session_calendar():
 def test_short_orders_are_disabled_and_live_gates_are_independent():
     assert assess(RiskEngine(allow_shorts=False), side="short", shorts_ready=True)[0] is False
     risk = RiskEngine(allow_shorts=True)
-    approved_base = dict(side="short", shorts_ready=True, live_mode=True, margin_account=True,
-                         shorts_paper_stage_passed=True, shortable=True, earnings_clear=True)
-    assert assess(risk, equity=1999, **{**approved_base, "shorts_paper_stage_passed": False})[0] is False
+    approved_base = {
+        "side": "short",
+        "shorts_ready": True,
+        "live_mode": True,
+        "margin_account": True,
+        "shorts_paper_stage_passed": True,
+        "shortable": True,
+        "earnings_clear": True,
+    }
+    assert (
+        assess(risk, equity=1999, **{**approved_base, "shorts_paper_stage_passed": False})[0]
+        is False
+    )
     assert assess(risk, equity=1999, **approved_base)[0] is False
     assert assess(risk, equity=3000, **{**approved_base, "margin_account": False})[0] is False
-    assert assess(risk, equity=3000, **{**approved_base, "shorts_paper_stage_passed": False})[0] is False
+    assert (
+        assess(risk, equity=3000, **{**approved_base, "shorts_paper_stage_passed": False})[0]
+        is False
+    )
 
 
 def test_paper_broker_long_round_trip_is_net_of_fees():

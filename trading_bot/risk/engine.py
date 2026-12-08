@@ -14,7 +14,7 @@ class RiskLimits:
     max_stock_exposure_pct: float = 0.50
     short_margin_minimum: float = 2000.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         fractions = (
             self.risk_per_trade_pct,
             self.daily_loss_limit_pct,
@@ -95,7 +95,9 @@ class RiskEngine:
         if side.lower() == "short" and not earnings_clear:
             return False, "earnings restriction has not been cleared"
         if side.lower() == "short" and live_mode:
-            minimum = margin_minimum if margin_minimum is not None else self.limits.short_margin_minimum
+            minimum = (
+                margin_minimum if margin_minimum is not None else self.limits.short_margin_minimum
+            )
             if equity < minimum:
                 return False, "live shorts require minimum margin equity"
             if not margin_account:
@@ -109,7 +111,9 @@ class RiskEngine:
         return True, "approved"
 
     @staticmethod
-    def apply_regime_sizing(quantity: float, regime: str | None, jumpy_factor: float = 0.5) -> float:
+    def apply_regime_sizing(
+        quantity: float, regime: str | None, jumpy_factor: float = 0.5
+    ) -> float:
         if regime == "CRASH":
             return 0.0
         if regime == "JUMPY":

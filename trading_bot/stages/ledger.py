@@ -23,16 +23,37 @@ class StageLedger:
                 (kind, amount, created_at),
             )
 
-    def record_stage(self, stage: str, start_date: str, end_date: str, trades: int, net_pnl: float, fees: float,
-                     max_drawdown_pct: float, strategies: str, result: str) -> None:
+    def record_stage(
+        self,
+        stage: str,
+        start_date: str,
+        end_date: str,
+        trades: int,
+        net_pnl: float,
+        fees: float,
+        max_drawdown_pct: float,
+        strategies: str,
+        result: str,
+    ) -> None:
         with self.db:
             self.db.execute(
                 """INSERT INTO stage_history(stage,start_date,end_date,trades,net_pnl,fees,
                    max_drawdown_pct,strategies,result) VALUES(?,?,?,?,?,?,?,?,?)""",
-                (stage, start_date, end_date, trades, net_pnl, fees, max_drawdown_pct, strategies, result),
+                (
+                    stage,
+                    start_date,
+                    end_date,
+                    trades,
+                    net_pnl,
+                    fees,
+                    max_drawdown_pct,
+                    strategies,
+                    result,
+                ),
             )
 
     def external_cash_flow(self) -> float:
-        return self.db.execute(
+        total: float = self.db.execute(
             "SELECT COALESCE(SUM(CASE WHEN kind='deposit' THEN amount ELSE -amount END),0) FROM transactions"
         ).fetchone()[0]
+        return total

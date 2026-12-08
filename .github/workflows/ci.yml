@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # TODO: pin these actions to full commit SHAs (security skill).
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: |
+          # Upgrade the interpreter's bundled setuptools too; the old copy that
+          # ships with Python 3.11 has known CVEs and would fail pip-audit.
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e ".[dev,data,ai,broker,schedule]"
+
+      - name: Ruff lint
+        run: ruff check .
+
+      - name: Ruff format
+        run: ruff format --check .
+
+      - name: Mypy
+        run: mypy trading_bot
+
+      - name: Tests with coverage
+        # Ratchet: the first draft is at 59% (branch coverage). Raise this floor
+        # with every roadmap item until it reaches the 75% target from
+        # testing-rules; never lower it. Per-module 90% floors for risk/,
+        # execution/, stages/ and fees are a roadmap item 1 follow-up.
+        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=58
+
+      - name: Bandit
+        run: bandit -r trading_bot -ll
+
+      - name: pip-audit
+        run: pip-audit
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
