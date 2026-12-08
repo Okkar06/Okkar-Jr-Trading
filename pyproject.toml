@@ -13,7 +13,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-data = ["pandas>=2.2,<3"]
+data = ["pandas>=2.2,<4"]
 broker = ["tigeropen>=3.4,<4"]
 ai = ["openai>=1.58,<3", "python-dotenv>=1.0,<2"]
 schedule = ["APScheduler>=3.11,<4"]
