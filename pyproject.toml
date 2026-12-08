@@ -17,7 +17,19 @@ data = ["pandas>=2.2,<3"]
 broker = ["tigeropen>=3.4,<4"]
 ai = ["openai>=1.58,<3", "python-dotenv>=1.0,<2"]
 schedule = ["APScheduler>=3.11,<4"]
-dev = ["pytest>=8.3,<10", "ruff>=0.8,<1"]
+dev = [
+  "pytest>=8.3,<10",
+  "pytest-cov>=7.1,<8",
+  "hypothesis>=6.170,<7",
+  "time-machine>=3.6,<4",
+  # ruff is pinned exactly: its default rule set changes between releases.
+  "ruff==0.17.6",
+  "mypy>=2.4,<3",
+  "types-PyYAML>=6.0.12",
+  "bandit>=1.9,<2",
+  "pip-audit>=2.10,<3",
+  "pre-commit>=4.7,<5",
+]
 
 [project.scripts]
 trading-bot = "trading_bot.main:main"
@@ -32,3 +44,30 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["trading_bot"]
+warn_redundant_casts = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+# Safety-critical areas use strict settings (backend skill). The flags are
+# listed one by one because `strict = true` is a global-only option.
+[[tool.mypy.overrides]]
+module = [
+  "trading_bot.risk.*",
+  "trading_bot.execution.*",
+  "trading_bot.stages.*",
+  "trading_bot.fees",
+]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_any_generics = true
+warn_return_any = true
+strict_equality = true
+
+[tool.coverage.run]
+branch = true
+source = ["trading_bot"]
