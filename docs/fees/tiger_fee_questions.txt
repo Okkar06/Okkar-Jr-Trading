@@ -1,0 +1,329 @@
+TIGER BROKERS FEE QUESTIONS
+===========================
+
+How to use this file
+--------------------
+1. Copy each question (or the whole list) into Tiger Trade's AI assistant.
+2. Paste each answer under its "ANSWER:" line, word for word if possible.
+3. If the AI is unsure, write "UNSURE" and, if you can, check the official
+   fee page or ask Tiger support. Don't guess: a wrong number silently
+   changes every backtest.
+4. Save the file and tell Claude Code it's done. The fee config is then
+   updated once, from these answers.
+
+"CURRENT ASSUMPTION" is what the bot uses today (from your fees.yaml).
+"If yes/no, I need" tells you what detail to ask for if the first answer
+isn't enough.
+
+Context to give the AI first (copy this):
+  "I trade US stocks and ETFs through Tiger Brokers Singapore. I'm building
+  a fee calculator and need exact rules. Please answer each question with
+  the exact rate, minimum, maximum, and which side (buy/sell) it applies to."
+
+
+---------------------------------------------------------------------------
+A. MY ACCOUNT AND PRICING PLAN
+---------------------------------------------------------------------------
+
+A1. Which Tiger entity and account type am I on (Tiger Brokers Singapore,
+    Prime / Margin / Cash), and which US stock pricing plan applies to me
+    (fixed or tiered)?
+    CURRENT ASSUMPTION: Tiger Brokers Singapore, Prime account, fixed plan.
+ANSWER:
+
+
+A2. Is there a cheaper or different plan for a small account that trades
+    a few times a day (for example a tiered plan, or a monthly package)?
+    What are its rates?
+ANSWER:
+
+
+A3. Do I currently have any commission-free or discounted trades
+    (promotion, welcome offer)? Until when, and for how many trades?
+    CURRENT ASSUMPTION: none (the bot always charges full fees).
+ANSWER:
+
+
+---------------------------------------------------------------------------
+B. COMMISSION AND PLATFORM FEE (STANDARD ORDERS, 1 SHARE OR MORE)
+---------------------------------------------------------------------------
+
+B1. Commission for US stocks/ETFs: per-share rate, minimum per order, and
+    maximum (cap)?
+    CURRENT ASSUMPTION: USD 0.005/share, minimum USD 0.99 per order,
+    capped at 0.5% of trade value.
+ANSWER:
+
+
+B2. Platform fee for US stocks/ETFs: per-share rate, minimum per order, and
+    maximum (cap)?
+    CURRENT ASSUMPTION: USD 0.005/share, minimum USD 1.00 per order,
+    capped at 0.5% of trade value.
+ANSWER:
+
+
+B3. When the 0.5% cap is lower than the minimum (small orders), which one
+    is charged: the cap or the minimum?
+    CURRENT ASSUMPTION: the minimum (minimum wins over the cap).
+ANSWER:
+
+
+B4. Is the minimum charged per ORDER or per FILL (execution)? If one order
+    fills in several pieces on the same day, do I pay the minimum once or
+    for each piece?
+    CURRENT ASSUMPTION: once per order.
+ANSWER:
+
+
+B5. Are commission and platform fee charged on BOTH buy and sell orders?
+    CURRENT ASSUMPTION: yes, both sides.
+ANSWER:
+
+
+---------------------------------------------------------------------------
+C. FRACTIONAL SHARES
+---------------------------------------------------------------------------
+
+C1. For an order of LESS than 1 share: what is the commission and the
+    platform fee? Is there a cap?
+    CURRENT ASSUMPTION: commission 0; platform fee 1% of trade value,
+    capped at USD 1.00 per order.
+ANSWER:
+
+
+C2. For an order of less than 1 share, are pass-through fees (SEC fee,
+    settlement fee, FINRA TAF, CAT fee) charged? On buys, on sells, or
+    neither?
+    CURRENT ASSUMPTION: none of them are charged.
+ANSWER:
+
+
+C3. For an order of 1 share or more that includes a fraction (for example
+    1.5 shares), is the whole order charged the standard schedule?
+    CURRENT ASSUMPTION: yes, standard schedule on the full 1.5 shares.
+ANSWER:
+
+
+C4. Is there a minimum order value or minimum quantity for fractional
+    orders (for example USD 1, or 0.0001 shares)? How many decimal places
+    can the quantity have?
+    CURRENT ASSUMPTION: minimum order value USD 1.00; 3 decimal places.
+ANSWER:
+
+
+C5. Which order types are allowed for fractional orders (market only,
+    or limit too)? Are fractional orders allowed outside regular hours?
+    CURRENT ASSUMPTION: market orders only, regular hours only.
+ANSWER:
+
+
+C6. Are all US stocks and ETFs available as fractional shares, or only
+    some? (My watchlist: SPY, QQQ, AAPL, MSFT, NVDA, AMZN, GOOGL, META,
+    BRK.B, LLY, AVGO, JPM, TSLA, WMT, XOM, V, UNH, MA, COST, ORCL, HD, PG,
+    JNJ, ABBV, KO, NFLX, CRM, BAC, CVX, AMD.)
+ANSWER:
+
+
+---------------------------------------------------------------------------
+D. PASS-THROUGH FEES (REGULATORS AND CLEARING)
+---------------------------------------------------------------------------
+
+D1. SEC fee: current rate, minimum per trade, and does it apply to sells
+    only? Does a short sale count as a sell?
+    CURRENT ASSUMPTION: 0.0000206 x trade value, minimum USD 0.01 per
+    trade, sells only (short sales included).
+ANSWER:
+
+
+D2. Settlement fee: per-share rate, cap, and buy/sell/both?
+    CURRENT ASSUMPTION: USD 0.003/share, capped at 0.5% of trade value
+    (since 2025-11-17), charged on both buys and sells.
+ANSWER:
+
+
+D3. FINRA Trading Activity Fee (TAF): current rate, minimum and maximum
+    per trade, and which side?
+    CURRENT ASSUMPTION: zero since 2026-10-01 (previously USD 0.000195
+    per share, minimum 0.01, maximum 9.79, sells only).
+ANSWER:
+
+
+D4. CAT (Consolidated Audit Trail) fee: rate per share for normal listed
+    stocks and ETFs, and which side?
+    CURRENT ASSUMPTION: USD 0.000003/share on both buys and sells.
+ANSWER:
+
+
+D5. Are there any OTHER per-trade fees on US stock or ETF orders that are
+    not listed above (exchange fees, clearing fees, ADR fees, anything)?
+ANSWER:
+
+
+---------------------------------------------------------------------------
+E. TAX AND ROUNDING
+---------------------------------------------------------------------------
+
+E1. Is Singapore GST (9%) charged on the commission and platform fee?
+    Is it ALSO charged on pass-through fees (SEC, settlement, TAF, CAT)?
+    CURRENT ASSUMPTION: 9% GST on all fees, including pass-through fees.
+ANSWER:
+
+
+E2. How are fees rounded? To the cent? Rounded half up, always up, or
+    always down? Is each fee rounded separately, or only the total?
+    CURRENT ASSUMPTION: each fee rounded to the cent, half up, then GST
+    rounded to the cent.
+ANSWER:
+
+
+E3. Please calculate the TOTAL fees (including GST, with the breakdown of
+    each fee) for these exact orders, so the calculator can be checked:
+      (a) BUY  1 share of AAPL at USD 50.00
+      (b) SELL 1 share of AAPL at USD 50.00
+      (c) BUY  0.5 shares of AAPL at USD 50.00
+      (d) SELL 0.5 shares of AAPL at USD 50.00
+      (e) BUY  200 shares at USD 100.00
+      (f) SELL 200 shares at USD 100.00
+      (g) BUY  2000 shares at USD 0.50
+    CURRENT CALCULATOR RESULTS: (a) 2.17  (b) 2.18  (c) 0.27  (d) 0.27
+                                (e) 2.83  (f) 3.28  (g) 16.36
+ANSWER:
+  (a)
+  (b)
+  (c)
+  (d)
+  (e)
+  (f)
+  (g)
+
+
+---------------------------------------------------------------------------
+F. OTHER COSTS THAT AFFECT A SMALL ACCOUNT
+---------------------------------------------------------------------------
+
+F1. Currency conversion: if I deposit SGD and trade in USD, what is the
+    conversion fee or spread? Is it charged on every trade, or only when I
+    convert?
+ANSWER:
+
+
+F2. Are there monthly or yearly account fees, inactivity fees, or custody
+    fees for a small account (around USD 100 to 500)?
+ANSWER:
+
+
+F3. OpenAPI (the programming interface for automated trading): is there a
+    fee to use it? Is real-time US market data through OpenAPI a separate
+    paid subscription? What does basic real-time US stock data cost per
+    month?
+ANSWER:
+
+
+F4. Deposits and withdrawals: are there fees to deposit or withdraw SGD
+    or USD?
+ANSWER:
+
+
+---------------------------------------------------------------------------
+G. TRADING RULES THAT AFFECT THE BOT (NOT FEES, BUT NEEDED SOON)
+---------------------------------------------------------------------------
+
+G1. Settlement and buying power: after I sell a US stock, can I use the
+    proceeds to buy again the same day? In a cash account? In a margin
+    account?
+ANSWER:
+
+
+G2. Day trading: is there a limit on the number of day trades for a
+    small account (like the US "pattern day trader" rule for accounts
+    under USD 25,000)? Does it apply to Tiger Singapore accounts?
+ANSWER:
+
+
+G3. Short selling: minimum account equity, borrow fee, and is it allowed
+    for fractional shares?
+ANSWER:
+
+
+---------------------------------------------------------------------------
+H. ANYTHING ELSE
+---------------------------------------------------------------------------
+
+H1. Ask the AI: "Is there anything else that would make my real cost per
+    US stock trade different from the fees listed above?"
+ANSWER:
+
+
+Tiger Brokers Singapore — US Stock/ETF Fee Answers
+Below are answers based on Tiger's official fee and help material. Where the official material does not state a figure, I have marked it NOT CONFIRMED rather than guessing — a wrong number silently changes every backtest, so those items need the official fee page or Tiger support.
+A. Account and pricing plan
+A1. The official material confirms the Prime account structure (Cash vs Margin sub-accounts) but does not return your specific entity/account type or your active US pricing plan — that is account-specific data I cannot read from the fee knowledge base. Your assumption (Tiger Brokers Singapore, Prime, fixed plan) is consistent with the standard published schedule, which is a fixed plan: commission USD 0.005/share, min USD 0.99/order, max 0.5% × trade value/order; platform fee USD 0.005/share, min USD 1.00/order, max 0.5% × trade value/order. You can check/switch the plan in the App: Portfolio (Prime Account) > More > Trade > Pricing Plan.
+A2. The official material only describes tiered pricing for US options (monthly cumulative contracts: USD 0.80/contract for 1–50 down to USD 0.00 above 100,001; platform fee USD 0.30/contract, min USD 1.00/order; plan changeable once per calendar month). No US stock/ETF tiered or monthly package is documented in the material I have. NOT CONFIRMED for stocks.
+A3.  NOT CONFIRMED — promotions are account-specific and not in the fee material. Treat as "none" until verified on your account.
+B. Commission and platform fee (≥ 1 share)
+B1. Commission: USD 0.005/share, min USD 0.99 per order , max 0.5% × trade value per order . ✅ matches your assumption.
+B2. Platform fee: USD 0.005/share, min USD 1.00 per order , max 0.5% × trade value per order . ✅ matches.
+B3. Cap vs minimum: Official wording: "If the calculated maximum commission per order is lower than the minimum commission per order, Tiger Brokers will charge the minimum commission per order." → The minimum wins over the cap. ✅ matches your assumption.
+B4. Per order or per fill: Fees are counted per trading day, not per fill . DAY orders: all fills on the same day (including after modification) = one charge. GTC/GTD: fills on the same trading day = one charge; fills on different days = separate charges. TWAP/VWAP orders filled the same day = one order. → Effectively once per order per day. ✅ broadly matches.
+B5. Both sides: Commission and platform fee are charged on both buy and sell. ✅ matches.
+C. Fractional shares (< 1 share)
+C1. Orders < 1 share : commission = 0 ; platform fee = 0.01 × trade value, max USD 1.00 per order . ✅ matches your assumption. (Note: the rate is 1% of trade value with a USD 1 cap — there is no stated minimum.)
+C2. Pass-through fees on fractional orders:  NOT CONFIRMED. The official material does not state whether SEC/settlement/TAF/CAT fees apply to sub-1-share orders. Your assumption ("none charged") is unverified.
+C3. Orders ≥ 1 share including a fraction (e.g. 1.5): Official rule: "Orders ≥ 1 Share: Standard U.S. stock trading fees apply (commission + platform fee)." → Standard schedule on the full quantity, no fractional carve-out. ✅ matches.
+C4. Minimums / decimals:  Minimum order size USD 1.00 ; minimum fractional unit 0.00001 share (i.e. up to 5 decimal places). ⚠️ Your assumption of 3 decimal places is wrong — it is 0.00001.
+C5. Order types / hours:  Market order and limit order both allowed. Trading hours: regular session only (09:30–16:00 ET; half-days 09:00–13:00 ET). ⚠️ Your assumption of "market only" is wrong; "regular hours only" is correct.
+C6. Coverage:  Only selected US stocks and ETFs support fractional trading — not all. Check the "Fractional" tag on the stock detail page, or App > Portfolio > More > Fractional Shares for the full list. Tiger may adjust the eligible list. I cannot confirm each of your 29 watchlist names individually — verify the tag per name.
+D. Pass-through fees
+D1. SEC fee:  USD 0.0000206 × trade value, minimum USD 0.01 per execution, sell orders only (effective 4 Apr 2026).
+Short sales count as sells (they are sell executions). ✅ matches.
+D2. Settlement fee:  NOT CONFIRMED. The rate (your 0.003/share, 0.5% cap, both sides, since 2025-11-17) is not stated in the material I retrieved. The fee page does list a "Settlement Fee" as a GST-able charge, but not its rate/side.
+D3. FINRA TAF:  NOT CONFIRMED for stocks. The material only gives the options TAF (USD 0.00329 × contracts sold, min USD 0.01 per execution, effective 14 Jan 2026). Your "zero since 2026-10-01" claim is unverified.
+D4. CAT fee:  NOT CONFIRMED for stocks. The material only states the CAT fee was cancelled as of 17 Dec 2025 ET (in the options context). Your USD 0.000003/share assumption may be stale — verify.
+D5. Other fees: The GST card lists the US stock/ETF fee set as Commission, Platform Fee, SEC Fee, Settlement Fee, Trading Activity Fee, ADR Fee — so ADR fee is an additional item you have not modelled (applies to ADRs only, not ordinary shares/ETFs). Exchange fees are noted for options; no separate exchange/clearing fee is documented for US stocks/ETFs.
+Short sales count as sells (they are sell executions). ✅ matches.
+D2. Settlement fee:  NOT CONFIRMED. The rate (your 0.003/share, 0.5% cap, both sides, since 2025-11-17) is not stated in the material I retrieved. The fee page does list a "Settlement Fee" as a GST-able charge, but not its rate/side.
+D3. FINRA TAF:  NOT CONFIRMED for stocks. The material only gives the options TAF (USD 0.00329 × contracts sold, min USD 0.01 per execution, effective 14 Jan 2026). Your "zero since 2026-10-01" claim is unverified.
+D4. CAT fee:  NOT CONFIRMED for stocks. The material only states the CAT fee was cancelled as of 17 Dec 2025 ET (in the options context). Your USD 0.000003/share assumption may be stale — verify.
+D5. Other fees: The GST card lists the US stock/ETF fee set as Commission, Platform Fee, SEC Fee, Settlement Fee, Trading Activity Fee, ADR Fee — so ADR fee is an additional item you have not modelled (applies to ADRs only, not ordinary shares/ETFs). Exchange fees are noted for options; no separate exchange/clearing fee is documented for US stocks/ETFs.
+E. Tax and rounding
+E1. GST:  9% GST applies to Commission, Platform Fee, SEC Fee, Settlement Fee, Trading Activity Fee and ADR Fee. ✅ Your assumption (9% on all fees including pass-through) is supported. Note: CAT is not in the GST list — consistent with it being cancelled.
+E2. Rounding:  NOT CONFIRMED. No official rounding rule is documented.
+E3. Worked examples: I can only compute the parts that are confirmed (commission, platform fee, GST on those). Because the settlement-fee rate, TAF status, CAT status and rounding rule are unconfirmed, I cannot validate your totals (a)–(g) against official rules. For reference, the confirmed component for each:
+Order Trade value Commission Platform fee GST on those Your total
+(a) BUY 1 @ 50.00 USD 50.00 0.99 (min) 1.00 (min) 0.18 2.17
+(b) SELL 1 @ 50.00 USD 50.00 0.99 1.00 0.18 2.18
+(c) BUY 0.5 @ 50.00 USD 25.00 0 0.25 0.02 0.27
+(d) SELL 0.5 @ 50.00 USD 25.00 0 0.25 0.02 0.27
+(e) BUY 200 @ 100.00 USD 20,000 1.00 1.00 0.18 2.83
+(f) SELL 200 @ 100.00 USD 20,000 1.00 1.00 0.18 3.28
+(g) BUY 2000 @ 0.50 USD 1,000 10.00 10.00 1.80 16.36
+The commission + platform + GST components are consistent with your figures; the residual differences in (a), (b), (e), (f), (g) come entirely from the unconfirmed pass-through items (settlement/TAF/CAT) and rounding.
+F. Other costs
+F1. Currency conversion:  No fee is charged for currency conversion (official). It is charged when you convert, not per trade; the FX spread itself is not quantified in the material. ✅ assumption of no explicit fee is supported.
+F2. Account/inactivity/custody fees:  No inactivity fee("Tiger Brokers does not charge any fees for inactive accounts"). No monthly/yearly account or custody fee is documented. No minimum deposit requirement.
+F3. OpenAPI:  No additional trading fee — trading via OpenAPI costs the same as via the App. Market data is separate: OpenAPI quote permissions are independent of PC/App and must be purchased separately (developer profile page, or App > Me > Quote Permission Store > API). The monthly price for US L1 (Nasdaq Basic) is NOT CONFIRMED in the material — check the quote permission store. Free historical/subscription quotas scale with assets/turnover (e.g. API enabled: 20 stock symbols historical, 20 standard-quote subscriptions; > USD 10k assets or > USD 100k turnover: 200/100; etc.).
+F4. Deposits/withdrawals:  Tiger charges no deposit or withdrawal fees. Sending/receiving banks may charge (e.g. USD 25 or equivalent for non-SGD deposits from non-DBS/POSB Singapore banks; minimum withdrawal amounts SGD 35 / USD 25 exist because of bank fees). Wise transfers carry Wise's own fee.
+
+
+G. Trading rules that affect the bot
+G1. Settlement and buying power (sell → rebuy same day). Official rule: US stocks settle T+1 . Proceeds from a US stock sale are immediately available for further investment (i.e. you can buy again the same day), but need one trading day to settle before withdrawal or T+0 currency conversion .
+Cash account: the official card states proceeds are immediately usable for trading, without distinguishing cash vs margin. So on the published rule, same-day reuse works in both. Caveat: the material does not explicitly address the US "good-faith violation / unsettled funds" constraint for cash accounts — treat that as NOT CONFIRMED.
+Margin account: same-day reuse of proceeds is standard and supported.
+G2. Day trading / pattern day trader. Official rule: US stocks/ETFs support T+0 day trading, with no restrictions on capital threshold or frequency of day trading. The US pattern-day-trader USD 25,000 rule is not applied as a constraint in Tiger's published US trading rules for these accounts. ✅ No day-trade count limit to model.
+G3. Short selling.
+Account type: short selling and stock borrowing require a Margin account (Cash account cannot short).
+Minimum equity:  No minimum funding requirement to access short selling.
+Eligibility: depends on whether the individual stock is shortable (per-stock availability), and margin requirements apply per stock.
+Borrow fee:  NOT CONFIRMED — no rate is published in the material; it is stock-specific and typically shown at order entry.
+Fractional shorting:  NOT CONFIRMED — no official statement that fractional shares can be shorted. Do not assume it is supported.
+H. Anything else that would make real cost per trade differ
+Beyond the fee schedule, these are the items most likely to make realised cost diverge from a pure fee model:
+FX conversion is not a fee but a spread. Tiger charges no conversion fee, but the bid/ask spread on SGD→USD conversion is a real cost each time you convert — so a bot that converts per trade pays it repeatedly rather than once.
+ADR fees — an additional GST-able line item for ADRs (not ordinary shares/ETFs). Your watchlist has no ADRs, but the model should have the field.
+Fractional-order fee asymmetry — sub-1-share orders pay 0 commission but 1% platform fee (cap USD 1.00), so cost as a % of trade value is far higher than for whole-share orders. A backtest mixing sizes will mis-state cost unless this branch is modelled.
+Per-day, per-order fee counting — GTC/GTD orders filling across multiple days incur the minimum again each day, so a "one order = one minimum" assumption understates cost for multi-day fills.
+Slippage and spread — not a fee, but for a high-frequency small-account bot it usually dominates the commission line.
+Unconfirmed pass-through items from Section D(settlement fee rate/side, stock TAF, CAT, fractional pass-through, rounding) — these remain the largest source of error in your totals (a)–(g).
+Market-data subscription if you use OpenAPI real-time quotes — a fixed monthly cost, not per trade, but it belongs in the P&L.
+Still NOT CONFIRMED and worth checking with Tiger support before locking fees.yaml: fractional pass-through fees (C2), settlement fee rate/cap/side (D2), stock TAF (D3), CAT status (D4), rounding rule (E2), short-sell borrow fee and fractional shorting (G3), and your specific account type/plan (A1, A3).
+Information is for reference only and does not constitute investment advice.

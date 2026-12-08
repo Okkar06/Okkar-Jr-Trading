@@ -8,7 +8,7 @@ from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import ROOT, Settings, load_yaml
 from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.execution.tiger import TigerBroker
-from trading_bot.fees import FeeModel
+from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
 from trading_bot.review.report import write_review
 from trading_bot.stages.promotion import promotion_report
@@ -27,9 +27,8 @@ def _universe() -> set[str]:
     return set(load_yaml(ROOT / "trading_bot/config/universe.yaml")["symbols"])
 
 
-def _fee_model() -> FeeModel:
-    config = load_yaml(ROOT / "trading_bot/config/fees.yaml")
-    return FeeModel(**{key: config[key] for key in FeeModel.__dataclass_fields__})
+def _fee_model() -> FeeSchedule:
+    return TigerFeeModel.from_yaml(ROOT / "trading_bot/config/fees.yaml")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -95,7 +94,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if result["status"] == "BACKTEST_PASS" else 1
         spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
         report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=fees)
-        output = {"fees_configured": not fees.is_unconfigured, **report.to_dict()}
+        output = {
+            "fees_configured": not fees.is_unconfigured,
+            "fees_verified": fees.verified,
+            **report.to_dict(),
+        }
         if fees.is_unconfigured:
             output = {"warning": ZERO_FEES_WARNING, **output}
         print(json.dumps(output, indent=2, allow_nan=False))

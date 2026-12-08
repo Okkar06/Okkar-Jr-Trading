@@ -4,7 +4,7 @@ import math
 from dataclasses import asdict, dataclass
 from datetime import time
 
-from trading_bot.fees import ZERO_FEE_MODEL, FeeModel, size_position
+from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule, size_position
 from trading_bot.market import ET, entry_time_allowed, flatten_due
 from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
 
@@ -63,7 +63,7 @@ def run_backtest(
     bars: list[dict],
     *,
     starting_equity: float = 100.0,
-    fees: FeeModel = ZERO_FEE_MODEL,
+    fees: FeeSchedule = ZERO_FEE_MODEL,
     risk_fraction: float = 0.01,
     fractional: bool = True,
     fractional_precision: int = 3,
@@ -97,7 +97,9 @@ def run_backtest(
         stop = entry - risk
         target_distance = _distance(spec.exit.take_profit, entry, risk, atr)
         quantity = size_position(cash, entry, stop, risk_fraction, fractional, fractional_precision)
-        if quantity <= 0 or not fees.profitable_after_fees(target_distance, quantity):
+        if quantity <= 0 or not fees.profitable_after_fees(
+            target_distance, quantity, entry_price=entry
+        ):
             skipped += 1
             i += 1
             continue
@@ -109,7 +111,7 @@ def run_backtest(
             skipped += 1
             i += 1
             continue
-        entry_fee = fees.order_fee(quantity)
+        entry_fee = fees.order_fee(quantity, price=entry, side="buy")
         cash -= entry * quantity + entry_fee
         take_profit = entry + target_distance
         stop_price = stop
@@ -142,7 +144,7 @@ def run_backtest(
         if exit_price is None:
             final = bars[-1]
             exit_price, exit_index = final["close"] * (1 - slippage_bps / 10_000), len(bars) - 1
-        exit_fee = fees.order_fee(quantity)
+        exit_fee = fees.order_fee(quantity, price=exit_price, side="sell")
         pnl = (exit_price - entry) * quantity - entry_fee - exit_fee
         cash += exit_price * quantity - exit_fee
         trades.append(

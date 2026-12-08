@@ -6,7 +6,7 @@ from typing import Any
 
 from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
-from trading_bot.fees import FeeModel, size_position
+from trading_bot.fees import FeeSchedule, size_position
 from trading_bot.logging_setup import DecisionLogger
 from trading_bot.market import flatten_due
 from trading_bot.risk.engine import RiskEngine
@@ -19,7 +19,7 @@ class TradeExecutor:
         self,
         broker: PaperBroker,
         risk: RiskEngine,
-        fees: FeeModel,
+        fees: FeeSchedule,
         *,
         max_trades_per_day: int = 3,
         fractional: bool = True,
@@ -88,7 +88,9 @@ class TradeExecutor:
                 {"quantity": quantity, "price": entry_price},
             )
             return None
-        fees_ok = self.fees.profitable_after_fees(abs(take_profit - entry_price), quantity)
+        fees_ok = self.fees.profitable_after_fees(
+            abs(take_profit - entry_price), quantity, entry_price=entry_price
+        )
         accepted, reason = self.risk.assess_entry(
             symbol=symbol,
             side=side,

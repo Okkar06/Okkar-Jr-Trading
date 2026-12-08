@@ -1,6 +1,145 @@
-# Fill these values from the fee schedule for the user's Tiger region.
-minimum_per_order_usd: 0.00
-per_share_usd: 0.00
-regulatory_per_share_usd: 0.00
-profit_to_fee_multiple: 2.0
-slippage_bps: 5
+# =====================================================================
+# Tiger Brokers (Singapore) - US Stocks, ETFs & Fractional Shares
+# Prime account fee schedule
+#
+# Source: https://www.itiger.com/sg/commissions/fees/stocks_etf
+# Last verified against the website: 2026-12-08
+#
+# IMPORTANT:
+# - Fees change. Re-check this page monthly and update last_verified.
+# - Once you trade live, compare the bot's fee estimates with the real
+#   fees on your Activity Statement (Trades section) and adjust.
+# - All amounts in USD unless stated otherwise.
+#
+# Confirmation status (Tiger Trade AI, 2026-12-08; answers recorded in
+# docs/fees/tiger_fee_questions.txt). CONFIRMED = stated by Tiger's own
+# material; UNCONFIRMED = kept from the website snapshot above, not yet
+# confirmed. Check the UNCONFIRMED items against a real Activity Statement
+# before setting verified_against_real_statement to true.
+# =====================================================================
+
+meta:
+  broker: tiger
+  entity: tiger_brokers_singapore
+  account_type: prime
+  market: US
+  currency: USD
+  source_url: https://www.itiger.com/sg/commissions/fees/stocks_etf
+  last_verified: "2026-12-08"
+  verified_against_real_statement: false   # set true after checking real trades
+
+# ---------------------------------------------------------------------
+# Tax: Singapore GST is levied on all the fees below (9% since 2024-01-01)
+# CONFIRMED: 9% GST on commission, platform, SEC, settlement, TAF and ADR
+# fees. Tiger's GST list does not include CAT (see cat_fee below).
+# ---------------------------------------------------------------------
+tax:
+  gst_rate: 0.09
+  gst_applies_to: all_fees        # all_fees | broker_fees_only
+
+# ---------------------------------------------------------------------
+# Rounding
+# UNCONFIRMED. TODO(verify): Tiger's exact rounding method is not published.
+# Compare with real statements and adjust if estimates differ.
+# ---------------------------------------------------------------------
+rounding:
+  decimals: 2
+  mode: half_up                   # half_up | up | down
+  apply: per_fee                  # per_fee | total_only
+
+# Note (3) on Tiger's page: commission and platform fee are each capped at
+# 0.5% of trade value, BUT if that cap is below the per-order minimum,
+# the minimum is charged. So the minimum wins over the cap. CONFIRMED.
+# Fees are counted once per order per trading day, not per fill. CONFIRMED.
+min_vs_max_rule: minimum_wins
+
+# ---------------------------------------------------------------------
+# Fractional shares
+# - Quantity < 1 share: commission waived, platform fee = 1% of trade
+#   value capped at USD 1 (CONFIRMED). NO pass-through fees (no SEC,
+#   settlement, TAF or CAT fees): UNCONFIRMED.
+# - Quantity >= 1 share (including e.g. 1.5 shares): the standard
+#   schedule below applies to the full quantity. CONFIRMED.
+# - Not fees, but CONFIRMED and needed for sizing (ROADMAP 6): minimum
+#   order USD 1.00; quantity step 0.00001 share (5 decimals); market and
+#   limit orders; regular hours only; only selected symbols are eligible
+#   (check the "Fractional" tag per symbol).
+# ---------------------------------------------------------------------
+fractional:
+  enabled: true
+  sub_one_share:
+    commission: 0.0
+    platform_fee:
+      rate_of_trade_value: 0.01
+      max_per_order: 1.00
+    pass_through_fees: false
+  one_or_more_shares: standard
+
+# ---------------------------------------------------------------------
+# Standard broker fees (charged by Tiger Brokers), per order
+# CONFIRMED: rates, minimums and 0.5% caps; charged on buys and sells.
+# ---------------------------------------------------------------------
+broker_fees:
+  commission:
+    per_share: 0.005
+    min_per_order: 0.99
+    max_rate_of_trade_value: 0.005   # 0.5% cap (minimum still wins)
+  platform_fee:
+    per_share: 0.005
+    min_per_order: 1.00
+    max_rate_of_trade_value: 0.005   # 0.5% cap (minimum still wins)
+
+# ---------------------------------------------------------------------
+# Pass-through fees (regulators / clearing), standard orders only
+# applies_to: buy | sell | both
+# ---------------------------------------------------------------------
+pass_through_fees:
+  sec_fee:
+    applies_to: sell
+    rate_of_trade_value: 0.0000206
+    min_per_trade: 0.01
+    # CONFIRMED (per execution, sells incl. short sales; effective
+    # 2026-04-04). The SEC adjusts this rate periodically.
+
+  settlement_fee:
+    applies_to: both
+    per_share: 0.003
+    max_rate_of_trade_value: 0.005   # cap 0.5% since 2025-11-17
+    # UNCONFIRMED: rate, cap and side not stated in Tiger's material
+    # (it is listed as a GST-able fee). Kept from the website snapshot.
+
+  finra_taf:
+    applies_to: sell
+    per_share: 0.0                   # reduced to zero from 2026-10-01
+    min_per_trade: 0.0               # (previously 0.000195/share,
+    max_per_trade: 0.0               #  min 0.01, max 9.79)
+    # UNCONFIRMED for stocks: Tiger's material only gives the options TAF.
+
+  cat_fee:
+    applies_to: both
+    per_share_nms: 0.000003          # normal listed (NMS) stocks
+    per_share_otc: 0.00000003        # OTC stocks (not in our universe)
+    # UNCONFIRMED: Tiger's material says CAT was cancelled as of
+    # 2025-12-17 (options context) and CAT is not in its GST list. Kept
+    # as a conservative estimate: under 0.01 per order below ~1,700 shares.
+
+# ---------------------------------------------------------------------
+# Not modeled
+# ---------------------------------------------------------------------
+not_modeled:
+  adr_fee: >
+    USD 0.01-0.05 per share, charged occasionally on ADRs (foreign
+    companies listed in the US), usually deducted from dividends.
+    Not modeled because we never hold overnight, but keep ADRs out of
+    the universe to be safe.
+  gtc_orders: >
+    Tiger groups same-day fills of a GTC order as one order. The bot
+    uses day orders only, so this does not apply.
+
+# ---------------------------------------------------------------------
+# Profit rule used by the bot (not a Tiger fee)
+# Only take a trade if expected profit >= this multiple of the
+# estimated round-trip fees (including GST).
+# ---------------------------------------------------------------------
+profit_rule:
+  min_expected_profit_to_round_trip_fees: 2.0

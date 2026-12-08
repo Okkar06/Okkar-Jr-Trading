@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from trading_bot import main
-from trading_bot.fees import FeeModel
+from trading_bot.fees import FeeModel, TigerFeeModel
 from trading_bot.intake import pipeline
 
 ROOT = Path(__file__).parents[2]
@@ -43,10 +43,19 @@ def test_any_nonzero_cost_counts_as_configured(values: dict[str, float]) -> None
     assert FeeModel(**values).is_unconfigured is False
 
 
-def test_checked_in_fee_config_is_still_the_zero_placeholder() -> None:
-    # If this fails, real fees were filled in: good. Keep the guard tests,
-    # update this one, and record the change in the handoff.
-    assert main._fee_model().is_unconfigured is True
+def test_checked_in_fee_config_is_the_tiger_schedule() -> None:
+    # ROADMAP 5 replaced the zero placeholder with the real Tiger schedule (this
+    # test used to assert the placeholder, as a reminder to revisit the guard).
+    model = main._fee_model()
+    assert isinstance(model, TigerFeeModel)
+    assert model.is_unconfigured is False
+
+
+@pytest.fixture
+def zero_fee_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guard is about an all-zero fee config; supply one explicitly now that
+    the checked-in config holds real fees (ROADMAP 5)."""
+    monkeypatch.setattr(main, "_fee_model", FeeModel)
 
 
 # --- validate_strategy refuses zero fees and does not burn the holdout -----------------
@@ -89,6 +98,7 @@ def backtest_args(*extra: str) -> list[str]:
     return ["backtest", "--spec", str(SPEC), "--csv", str(CSV), "--symbol", "AAPL", *extra]
 
 
+@pytest.mark.usefixtures("zero_fee_config")
 def test_cli_backtest_refuses_zero_fees(capsys: pytest.CaptureFixture[str]) -> None:
     assert main.main(backtest_args()) == 2
     captured = capsys.readouterr()
@@ -97,6 +107,7 @@ def test_cli_backtest_refuses_zero_fees(capsys: pytest.CaptureFixture[str]) -> N
     assert "--allow-zero-fees" in captured.err
 
 
+@pytest.mark.usefixtures("zero_fee_config")
 def test_cli_backtest_zero_fees_needs_explicit_opt_in_and_says_so(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -116,6 +127,7 @@ def test_cli_backtest_with_real_fees_reports_configured(
     assert "warning" not in report
 
 
+@pytest.mark.usefixtures("zero_fee_config")
 def test_cli_validate_refuses_zero_fees_and_has_no_override(
     intake: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
