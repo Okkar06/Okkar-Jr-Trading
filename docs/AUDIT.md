@@ -254,6 +254,15 @@ loop is live. **S2** wrong results or a weakened guard. **S3** hygiene.
   Friday as a trading day (market closed) and marked another day as a
   holiday. Fixed in 0.3.
 
+### Found later (ROADMAP 0.6, deferred to item 6 by the human)
+- **S2: float rounding in partial closes** (`execution/paper.py`). Closes
+  compare quantities exactly (`remaining == 0`, `quantity > abs(position)`).
+  With fractional shares, float arithmetic can leave a dust position (for
+  example 5e-17 shares) that is never deleted, or reject a full close as
+  "exceeds position" by a rounding hair. Flatten always closes the exact
+  stored quantity, so it is not hit today. Fix with Decimal quantities in
+  ROADMAP item 6.
+
 ## 7. Prioritized fix list
 
 Proposed as Feature 0.x items. Each needs human approval before work starts.
