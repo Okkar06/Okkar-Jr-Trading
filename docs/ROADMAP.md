@@ -17,14 +17,14 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 
 | # | Item | Status | Definition of done (in addition to the above) |
 |---|---|---|---|
-| 0 | Audit and setup files | in review | docs/AUDIT.md, CLAUDE.md, .claude/settings.json, nine skills, copilot-instructions, CI, pre-commit, dependabot, .gitignore, SECURITY.md, this roadmap, handoff 000. |
+| 0 | Audit and setup files | done | docs/AUDIT.md, CLAUDE.md, .claude/settings.json, nine skills, copilot-instructions, CI, pre-commit, dependabot, .gitignore, SECURITY.md, this roadmap, handoff 000. |
 
 ## Phase 0.x: audit fixes (from docs/AUDIT.md section 7)
 
 | # | Item | Status | Definition of done |
 |---|---|---|---|
-| 0.1 | Baseline checks green | in review | `ruff check`, `ruff format --check` and `mypy trading_bot` (with the new strict overrides) pass. Formatting and typing changes only; no behavior change; the test suite is unchanged and passes. |
-| 0.2 | Untrack graphify-out | todo | `git rm -r --cached graphify-out`; nothing under graphify-out/ is tracked. |
+| 0.1 | Baseline checks green | done | `ruff check`, `ruff format --check` and `mypy trading_bot` (with the new strict overrides) pass. Formatting and typing changes only; no behavior change; the test suite is unchanged and passes. |
+| 0.2 | Untrack graphify-out | in review | `git rm -r --cached graphify-out`; nothing under graphify-out/ is tracked. |
 | 0.3 | SAFETY: calendar hotfix | todo | Regression tests for 2024-11-29 (13:00 close), 2021-12-31 (open), and a Friday the 22nd in November (normal close). Flatten happens a configured number of minutes before an early close. |
 | 0.4 | SAFETY: risk inputs fail closed | todo | `data_age_seconds` and `halted` are required arguments in `RiskEngine.assess_entry` and `TradeExecutor.enter`; tests show that omitting them cannot approve an order. |
 | 0.5 | SAFETY: flatten every symbol | todo | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
