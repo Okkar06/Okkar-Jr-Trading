@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests.order_helpers import approved, place
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.execution.engine import TradeExecutor
 from trading_bot.execution.flatten import FlattenError
@@ -61,14 +62,14 @@ def test_backtest_blocks_last_entry_window_and_flattens_intraday():
 
 def test_trailing_stop_only_moves_in_profitable_direction_and_partial_close_is_safe():
     broker = PaperBroker(1000, FeeModel(minimum_per_order_usd=1), slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 2, 10)
+    place(broker, "AAPL", "buy", 2, 10)
     broker.set_trailing_stop("AAPL", 9.5)
     broker.set_trailing_stop("AAPL", 11)
     broker.set_trailing_stop("AAPL", 10)
     assert broker.positions_by_symbol["AAPL"].trailing_stop == 11
-    broker.submit_market_order("AAPL", "sell", 1, 11)
+    place(broker, "AAPL", "sell", 1, 11)
     assert broker.positions()["AAPL"] == 1
-    broker.submit_market_order("AAPL", "sell", 1, 11)
+    place(broker, "AAPL", "sell", 1, 11)
     assert broker.positions() == {}
     assert broker.closed_trades == 1
 
@@ -108,7 +109,7 @@ def test_executor_never_submits_when_risk_or_regime_blocks_order():
 
 def test_executor_flattens_and_alerts_after_failed_close():
     broker = PaperBroker(1000)
-    broker.submit_market_order("AAPL", "buy", 1, 10)
+    place(broker, "AAPL", "buy", 1, 10)
     alerts = []
     executor = TradeExecutor(broker, RiskEngine(), FeeModel(), alert=alerts.append)
     # FlattenError (ROADMAP 0.5) replaces the raw KeyError; approved by the human.
@@ -168,7 +169,7 @@ def test_executor_fails_closed_when_broker_submission_raises(monkeypatch):
     def fail_order(*args, **kwargs):
         raise OSError("broker unavailable")
 
-    monkeypatch.setattr(broker, "submit_market_order", fail_order)
+    monkeypatch.setattr(broker, "execute", fail_order)
     result = executor.enter(
         "AAPL",
         entry_price=100,
@@ -198,7 +199,7 @@ def test_manage_bar_closes_long_and_short_protective_levels(
     side, stop, target, bar, expected_order
 ):
     broker = PaperBroker(1000, slippage_bps=0, allow_shorts=True)
-    broker.submit_market_order("AAPL", side, 1, 100, stop_loss=stop, take_profit=target)
+    place(broker, "AAPL", side, 1, 100, stop_loss=stop, take_profit=target)
     executor = TradeExecutor(broker, RiskEngine(), FeeModel())
     result = executor.manage_bar("AAPL", bar, next_bar_open=100)
     assert result is not None
@@ -213,9 +214,9 @@ def test_manage_bar_ignores_symbols_without_positions():
 
 def test_executor_retries_transient_close_failure(monkeypatch):
     broker = PaperBroker(1000, slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 1, 100, take_profit=110)
+    place(broker, "AAPL", "buy", 1, 100, take_profit=110)
     executor = TradeExecutor(broker, RiskEngine(), FeeModel())
-    submit = broker.submit_market_order
+    submit = broker.execute
     attempts = 0
 
     def fail_once(*args, **kwargs):
@@ -225,7 +226,7 @@ def test_executor_retries_transient_close_failure(monkeypatch):
             raise OSError("temporary broker error")
         return submit(*args, **kwargs)
 
-    monkeypatch.setattr(broker, "submit_market_order", fail_once)
+    monkeypatch.setattr(broker, "execute", fail_once)
     result = executor.manage_bar("AAPL", {"close": 110, "high": 111, "low": 109}, next_bar_open=110)
     assert attempts == 2
     assert result is not None
@@ -235,7 +236,7 @@ def test_executor_retries_transient_close_failure(monkeypatch):
 
 def test_executor_emergency_flattens_when_drawdown_kill_switch_trips():
     broker = PaperBroker(1000, slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 10, 100)
+    place(broker, "AAPL", "buy", 10, 100)
     executor = TradeExecutor(broker, RiskEngine(), FeeModel())
     broker.mark("AAPL", 80)
 
@@ -258,8 +259,8 @@ def test_executor_emergency_flattens_when_drawdown_kill_switch_trips():
 
 def test_executor_flatten_skips_before_time_then_closes_all_sides():
     broker = PaperBroker(1000, slippage_bps=0, allow_shorts=True)
-    broker.submit_market_order("LONG", "buy", 1, 10)
-    broker.submit_market_order("SHORT", "short", 1, 10)
+    place(broker, "LONG", "buy", 1, 10)
+    place(broker, "SHORT", "short", 1, 10)
     executor = TradeExecutor(broker, RiskEngine(allow_shorts=True), FeeModel())
     before_flatten = datetime(2024, 1, 3, 15, 49, tzinfo=ET)
     assert executor.flatten(before_flatten, {"LONG": 10, "SHORT": 10}) == []
@@ -278,19 +279,21 @@ def test_paper_broker_validates_orders_and_flattens_short_positions():
         PaperBroker(slippage_bps=-1)
 
     broker = PaperBroker(100, slippage_bps=0, allow_shorts=True)
+    # The broker's own input validation (a second line of defense behind the
+    # signed ApprovedOrder, which cannot even carry these values) is _fill.
     with pytest.raises(ValueError, match="Unsupported"):
-        broker.submit_market_order("AAPL", "hold", 1, 10)
+        broker._fill("AAPL", "hold", 1, 10)
     with pytest.raises(ValueError, match="positive"):
-        broker.submit_market_order("AAPL", "buy", 0, 10)
+        broker._fill("AAPL", "buy", 0, 10)
     with pytest.raises(ValueError, match="Insufficient cash"):
-        broker.submit_market_order("AAPL", "buy", 11, 10)
+        place(broker, "AAPL", "buy", 11, 10)
     with pytest.raises(ValueError, match="existing position"):
-        broker.submit_market_order("AAPL", "sell", 1, 10)
+        place(broker, "AAPL", "sell", 1, 10)
 
-    broker.submit_market_order("MSFT", "short", 1, 10)
+    place(broker, "MSFT", "short", 1, 10)
     with pytest.raises(ValueError, match="Adding to existing"):
-        broker.submit_market_order("MSFT", "short", 1, 10)
-    fills = broker.flatten_all({"MSFT": 10})
+        place(broker, "MSFT", "short", 1, 10)
+    fills = broker.flatten_all({"MSFT": 10}, risk=RiskEngine())
     assert fills[0]["side"] == "cover"
     assert broker.positions() == {}
 
@@ -304,7 +307,7 @@ def test_tiger_adapter_remains_disabled_until_sdk_is_verified():
     with pytest.raises(NotImplementedError):
         broker.quotes(["AAPL"])
     with pytest.raises(RuntimeError, match="disabled"):
-        broker.submit_market_order("AAPL", "buy", 1, 100)
+        broker.execute(approved("AAPL", "buy", 1), 100)
 
     for live_enabled, confirm_live in [(False, False), (True, False), (False, True)]:
         guarded = TigerBroker(live_enabled, confirm_live)

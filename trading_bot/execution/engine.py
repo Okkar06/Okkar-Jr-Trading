@@ -116,7 +116,9 @@ class TradeExecutor:
         fees_ok = self.fees.profitable_after_fees(
             abs(take_profit - entry_price), quantity, entry_price=entry_price
         )
-        accepted, reason = self.risk.assess_entry(
+        order, reason = self.risk.approve_entry(
+            stop_loss=stop_price,
+            take_profit=take_profit,
             symbol=symbol,
             side=side,
             quantity=quantity,
@@ -136,19 +138,11 @@ class TradeExecutor:
             shortable=shortable,
             earnings_clear=earnings_clear,
         )
-        if not accepted:
+        if order is None:
             self._reject(symbol, reason, {"quantity": quantity, "price": entry_price})
             return None
-        broker_side = "buy" if side == "long" else "short"
         try:
-            result = self.broker.submit_market_order(
-                symbol,
-                broker_side,
-                quantity,
-                entry_price,
-                stop_loss=stop_price,
-                take_profit=take_profit,
-            )
+            result = self.broker.execute(order, entry_price)
         # Fail closed: any broker error means no position and a logged reason.
         except Exception as error:  # noqa: BLE001
             self._reject(
@@ -160,7 +154,7 @@ class TradeExecutor:
             symbol=symbol,
             decision="ENTER",
             reason="risk approved",
-            inputs={"quantity": quantity},
+            inputs={"quantity": quantity, "decision_id": order.decision_id},
             outcome=str(result),
         )
         return result
@@ -201,9 +195,19 @@ class TradeExecutor:
             return []
 
         def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
-            return self.broker.submit_market_order(symbol, side, quantity, next_bar_opens[symbol])
+            return self._approved_close(symbol, quantity, next_bar_opens[symbol], "flatten")
 
         return self._close_all_or_halt(close)
+
+    def _approved_close(
+        self, symbol: str, quantity: float, price: float, reason: str
+    ) -> dict[str, Any]:
+        """Every exit goes through a reduce-only ApprovedOrder from the risk engine."""
+        position = self.broker.positions_by_symbol[symbol]
+        order = self.risk.approve_exit(
+            symbol=symbol, position_quantity=position.quantity, quantity=quantity, reason=reason
+        )
+        return self.broker.execute(order, price)
 
     def _close_all_or_halt(
         self, close: Callable[[str, str, float], dict[str, Any]]
@@ -231,9 +235,7 @@ class TradeExecutor:
     ) -> dict[str, Any]:
         for attempt in range(3):
             try:
-                return self.broker.submit_market_order(
-                    symbol, "cover" if short else "sell", quantity, price
-                )
+                return self._approved_close(symbol, quantity, price, "stop or target")
             except Exception as error:
                 if attempt == 2:
                     send_alert(self.alert, f"Failed to close {symbol} after 3 attempts: {error}")
@@ -244,7 +246,7 @@ class TradeExecutor:
         def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
             position = self.broker.positions_by_symbol[symbol]
             price = self.broker._last_prices.get(symbol, position.average_price)
-            return self.broker.submit_market_order(symbol, side, quantity, price)
+            return self._approved_close(symbol, quantity, price, "drawdown kill switch")
 
         self._close_all_or_halt(close)
 

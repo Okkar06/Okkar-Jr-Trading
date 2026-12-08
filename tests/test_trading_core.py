@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests.order_helpers import place
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeModel, size_position
 from trading_bot.market import entry_time_allowed, flatten_due, is_trading_day, session_close
@@ -89,8 +90,8 @@ def test_short_orders_are_disabled_and_live_gates_are_independent():
 
 def test_paper_broker_long_round_trip_is_net_of_fees():
     broker = PaperBroker(1000, FeeModel(minimum_per_order_usd=1), slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 2, 10)
-    broker.submit_market_order("AAPL", "sell", 2, 12)
+    place(broker, "AAPL", "buy", 2, 10)
+    place(broker, "AAPL", "sell", 2, 12)
     assert broker.realized_pnl == pytest.approx(2)
     assert broker.total_fees == 2
     assert broker.equity() == pytest.approx(1002)
@@ -99,9 +100,9 @@ def test_paper_broker_long_round_trip_is_net_of_fees():
 def test_whole_share_broker_rejects_fractional_and_short():
     broker = PaperBroker(100, fractional_shares=False)
     with pytest.raises(ValueError):
-        broker.submit_market_order("AAPL", "buy", 0.5, 10)
+        place(broker, "AAPL", "buy", 0.5, 10)
     with pytest.raises(ValueError):
-        broker.submit_market_order("AAPL", "short", 1, 10)
+        place(broker, "AAPL", "short", 1, 10)
 
 
 @pytest.mark.parametrize(
@@ -170,10 +171,10 @@ def test_fee_model_rejects_bad_inputs_and_applies_fee_floor():
 
 def test_paper_broker_handles_short_cover_and_rejects_invalid_close():
     broker = PaperBroker(1000, FeeModel(minimum_per_order_usd=1), slippage_bps=0, allow_shorts=True)
-    broker.submit_market_order("AAPL", "short", 2, 10)
+    place(broker, "AAPL", "short", 2, 10)
     with pytest.raises(ValueError, match="exceeds"):
-        broker.submit_market_order("AAPL", "cover", 3, 8)
-    broker.submit_market_order("AAPL", "cover", 2, 8)
+        place(broker, "AAPL", "cover", 3, 8)
+    place(broker, "AAPL", "cover", 2, 8)
     assert broker.positions() == {}
     assert broker.realized_pnl == pytest.approx(2)
     assert broker.closed_trades == 1
@@ -193,7 +194,7 @@ def test_position_sizing_rejects_invalid_risk_inputs(values):
 
 def test_short_trailing_stop_only_moves_toward_profit():
     broker = PaperBroker(1000, slippage_bps=0, allow_shorts=True)
-    broker.submit_market_order("AAPL", "short", 1, 10)
+    place(broker, "AAPL", "short", 1, 10)
     broker.set_trailing_stop("AAPL", 11)
     broker.set_trailing_stop("AAPL", 10)
     broker.set_trailing_stop("AAPL", 12)
@@ -202,7 +203,7 @@ def test_short_trailing_stop_only_moves_toward_profit():
 
 def test_paper_broker_marks_and_reports_unrealized_pnl():
     broker = PaperBroker(1000, FeeModel(minimum_per_order_usd=1), slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 2, 10)
+    place(broker, "AAPL", "buy", 2, 10)
     broker.mark("AAPL", 12)
     assert broker.unrealized_pnl() == pytest.approx(3)
     with pytest.raises(ValueError, match="Mark price"):

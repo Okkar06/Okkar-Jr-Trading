@@ -15,6 +15,7 @@ import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
+from tests.order_helpers import place
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import Settings
 from trading_bot.execution.engine import TradeExecutor
@@ -277,18 +278,18 @@ def test_settings_default_precision_is_five_decimals() -> None:
 
 def test_partial_closes_leave_no_dust_position() -> None:
     broker = PaperBroker(1000, FeeModel(), slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 0.3, 10)
-    broker.submit_market_order("AAPL", "sell", 0.1, 10)
-    broker.submit_market_order("AAPL", "sell", 0.2, 10)  # 0.3 - 0.1 - 0.2 = 5.5e-17 in float
+    place(broker, "AAPL", "buy", 0.3, 10)
+    place(broker, "AAPL", "sell", 0.1, 10)
+    place(broker, "AAPL", "sell", 0.2, 10)  # 0.3 - 0.1 - 0.2 = 5.5e-17 in float
     assert broker.positions() == {}
     assert broker.closed_trades == 1
 
 
 def test_close_within_rounding_of_the_position_is_allowed() -> None:
     broker = PaperBroker(1000, FeeModel(), slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 0.3, 10)
-    broker.submit_market_order("AAPL", "sell", 0.1, 10)
+    place(broker, "AAPL", "buy", 0.3, 10)
+    place(broker, "AAPL", "sell", 0.1, 10)
     remaining = 0.3 - 0.1  # 0.19999999999999998
-    broker.submit_market_order("AAPL", "sell", 0.2, 10)
+    place(broker, "AAPL", "sell", 0.2, 10)
     assert remaining != 0.2
     assert broker.positions() == {}

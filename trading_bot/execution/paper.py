@@ -1,14 +1,18 @@
+from __future__ import annotations
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from trading_bot.execution.flatten import close_all
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
+from trading_bot.risk.approval import QUANTITY_EPSILON, ApprovedOrder, verify
 
-# Quantities closer than this are treated as equal (float rounding dust; the
-# broker's quantity step is 0.00001, far larger).
-QUANTITY_EPSILON = 1e-9
+if TYPE_CHECKING:
+    from trading_bot.risk.engine import RiskEngine
+
+__all__ = ["QUANTITY_EPSILON", "PaperBroker", "Position"]
 
 
 @dataclass
@@ -22,7 +26,10 @@ class Position:
 
 
 class PaperBroker:
-    """Deterministic simulator. Orders fill at the supplied next-bar open."""
+    """Deterministic simulator. Orders fill at the supplied next-bar open.
+
+    The only way to trade is execute(ApprovedOrder, fill_price): the order must
+    be signed by the risk engine, unaltered, and not executed before."""
 
     def __init__(
         self,
@@ -47,6 +54,7 @@ class PaperBroker:
         self.closed_trades = 0
         self.daily_pnl = 0.0
         self._last_prices: dict[str, float] = {}
+        self._executed: set[str] = set()
 
     def positions(self) -> dict[str, float]:
         return {symbol: position.quantity for symbol, position in self.positions_by_symbol.items()}
@@ -57,7 +65,24 @@ class PaperBroker:
             for symbol, position in self.positions_by_symbol.items()
         )
 
-    def submit_market_order(
+    def execute(self, order: object, fill_price: float) -> dict[str, Any]:
+        """Execute a risk-approved order at fill_price (plus slippage). Raises
+        PermissionError for anything that is not a genuine, unused ApprovedOrder."""
+        approved: ApprovedOrder = verify(order)
+        if approved.decision_id in self._executed:
+            raise PermissionError(f"ApprovedOrder {approved.decision_id} was already executed")
+        result = self._fill(
+            approved.symbol,
+            approved.side,
+            approved.quantity,
+            fill_price,
+            stop_loss=approved.stop_loss,
+            take_profit=approved.take_profit,
+        )
+        self._executed.add(approved.decision_id)
+        return {**result, "decision_id": approved.decision_id}
+
+    def _fill(
         self,
         symbol: str,
         side: str,
@@ -162,12 +187,20 @@ class PaperBroker:
         self,
         next_bar_opens: dict[str, float],
         *,
+        risk: RiskEngine,
         alert: Callable[[str], None] | None = None,
     ) -> list[dict[str, Any]]:
-        """Close every position; raises FlattenError only after trying all."""
+        """Close every position through risk-approved reduce-only orders; raises
+        FlattenError only after trying all."""
 
         def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
-            return self.submit_market_order(symbol, side, quantity, next_bar_opens[symbol])
+            order = risk.approve_exit(
+                symbol=symbol,
+                position_quantity=self.positions_by_symbol[symbol].quantity,
+                quantity=quantity,
+                reason="flatten all",
+            )
+            return self.execute(order, next_bar_opens[symbol])
 
         quantities = {symbol: pos.quantity for symbol, pos in self.positions_by_symbol.items()}
         return close_all(quantities, close, alert=alert)

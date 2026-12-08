@@ -1,9 +1,16 @@
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
+from typing import Any
 
 from trading_bot.market import entry_time_allowed, market_is_open
 from trading_bot.regime.classifier import Regime
+from trading_bot.risk.approval import (
+    QUANTITY_EPSILON,
+    ApprovedOrder,
+    _sign,
+    new_decision_id,
+)
 
 KNOWN_REGIMES = frozenset(regime.value for regime in Regime)
 
@@ -122,6 +129,54 @@ class RiskEngine:
         if not fees_ok:
             return False, "fees too high"
         return True, "approved"
+
+    def approve_entry(
+        self,
+        *,
+        stop_loss: float | None,
+        take_profit: float | None,
+        **checks: Any,
+    ) -> tuple[ApprovedOrder | None, str]:
+        """Run every entry check (assess_entry); only if all pass, issue a signed
+        ApprovedOrder. This is the only way an entry can reach a broker."""
+        accepted, reason = self.assess_entry(**checks)
+        if not accepted:
+            return None, reason
+        side = str(checks["side"]).lower()
+        order = _sign(
+            symbol=str(checks["symbol"]),
+            side="buy" if side == "long" else "short",
+            quantity=float(checks["quantity"]),
+            kind="entry",
+            decision_id=new_decision_id(),
+            reason=reason,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+        )
+        return order, reason
+
+    def approve_exit(
+        self, *, symbol: str, position_quantity: float, quantity: float, reason: str
+    ) -> ApprovedOrder:
+        """Approve a reduce-only close. Allowed even while the kill switch is on
+        (closing reduces risk), but never one that would grow or flip a position."""
+        if not isfinite(position_quantity) or abs(position_quantity) <= QUANTITY_EPSILON:
+            raise ValueError(f"No open position in {symbol} to close")
+        if not isfinite(quantity) or quantity <= 0:
+            raise ValueError("Exit quantity must be finite and positive")
+        if quantity > abs(position_quantity) + QUANTITY_EPSILON:
+            raise ValueError(
+                f"Exit must be reduce-only: {quantity} exceeds the open position "
+                f"{abs(position_quantity)} in {symbol}"
+            )
+        return _sign(
+            symbol=symbol,
+            side="sell" if position_quantity > 0 else "cover",
+            quantity=min(quantity, abs(position_quantity)),
+            kind="exit",
+            decision_id=new_decision_id(),
+            reason=reason,
+        )
 
     @staticmethod
     def apply_regime_sizing(
