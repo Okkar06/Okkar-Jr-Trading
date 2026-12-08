@@ -16,7 +16,9 @@ Audit of the first draft: docs/AUDIT.md.
 6. ALLOW_SHORTS=false. All P&L is net of fees.
 7. Never invent tigeropen methods. Verify or leave TODO(verify tigeropen).
 8. Never read .env or key files, never use real credentials, never run live mode.
-9. Never commit or push. Copilot commits after review.
+9. Commit and push only feature branches, and only after every check passes.
+   Never commit or push to main, never merge, never force-push, never
+   --no-verify. The human merges PRs once CI (`checks` + `secrets`) is green.
 10. Never weaken or delete a safety test. If one seems wrong, ask the human.
 
 Priority when rules conflict: trading safety > security > PLAN.md > everything
@@ -43,7 +45,7 @@ regime/, premarket/, ai/, alerts/, review/, dashboard/, main.py (CLI).
 
 ## Skills (in .claude/skills/)
 graphify, backend, trading-safety, broker-tigeropen, testing-rules,
-commit-rules, security, ui, frontend-design, copilot-handoff.
+commit-rules, security, ui, frontend-design, handoff.
 Read the relevant skill before working on that area. For risk/, execution/,
 stages/, fees or sizing, ALWAYS read trading-safety first.
 
@@ -53,5 +55,8 @@ searches. Run graphify update after structural changes. graphify-out/ is
 gitignored and never committed.
 
 ## Workflow per feature
-branch -> plan -> tests first -> implement -> all checks -> update docs/graph
--> handoff file -> stop.
+branch -> plan (SAFETY items: wait for the human's OK) -> tests first ->
+implement -> all checks -> update docs/graph -> handoff file -> commit ->
+push branch -> tell the human it is ready to merge. Stack the next branch on
+the previous one if it is not merged yet. (Since ROADMAP 0.8; Copilot is no
+longer part of the loop.)

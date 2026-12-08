@@ -1,5 +1,13 @@
 # Claude Code Kickoff: Okkar Jr Trading
 
+> **Process change (2026-12-08, from ROADMAP 0.8):** the human removed GitHub
+> Copilot from the loop. Claude Code now tests, commits and pushes each
+> feature branch itself; the human merges once CI (`checks` + `secrets`) is
+> green. SAFETY items still need the human's approval of the plan first. The
+> current rules are in CLAUDE.md, `.claude/skills/commit-rules` and
+> `.claude/skills/handoff` (formerly `copilot-handoff`). Where this document
+> mentions Copilot reviewing or committing, those rules take precedence.
+
 > **How to use this file (for the human):** save it in the repo as
 > `docs/CLAUDE_CODE_KICKOFF.md`, open Claude Code in the repo folder, and say:
 > *"Read docs/CLAUDE_CODE_KICKOFF.md and follow it, starting with Phase 0."*

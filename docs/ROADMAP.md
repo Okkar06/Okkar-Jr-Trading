@@ -10,7 +10,7 @@ Status values: `todo` / `in progress` / `in review` / `done`.
 **Every item's definition of done also includes:** all checks in
 `.claude/skills/testing-rules` pass, coverage meets the floors (90% for risk/,
 execution/, stages/ and fees, 75% overall), docs are updated, the handoff is
-written, and Copilot's review is clean. SAFETY items also need the plan
+written, and CI (`checks` + `secrets`) is green on the pushed branch. SAFETY items also need the plan
 approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 
 ## Phase 0: audit and setup
@@ -29,7 +29,7 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 | 0.4 | SAFETY: risk inputs fail closed | done | `data_age_seconds`, `halted`, `fees_ok` and `regime` are required arguments in `RiskEngine.assess_entry` and `TradeExecutor.enter`; tests show that omitting them cannot approve an order. |
 | 0.5 | SAFETY: flatten every symbol | done | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
 | 0.6 | SAFETY: broker close-side validation | done | `sell` only closes longs, `cover` only closes shorts; tests for both mismatches. |
-| 0.7 | Security: strategy name and spec hash | in review | Spec `name` matches a strict slug pattern (path traversal test). Registry stores a content hash, and any content change without a version bump resets the status to `CANDIDATE`. |
+| 0.7 | Security: strategy name and spec hash | in review (PR #15) | Spec `name` matches a strict slug pattern (path traversal test). Registry stores a content hash, and any content change without a version bump resets the status to `CANDIDATE`. |
 | 0.8 | SAFETY: unconfigured fees | todo | Behavior decided by the human (refuse, or require an explicit flag) when fees.yaml is all zeros; tests cover it. |
 
 ## Features (kickoff Part E order)
