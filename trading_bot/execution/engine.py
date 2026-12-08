@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, time
 from typing import Any
 
+from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeModel, size_position
 from trading_bot.logging_setup import DecisionLogger
@@ -171,22 +172,27 @@ class TradeExecutor:
     ) -> list[dict[str, Any]]:
         if not flatten_due(when, flatten_at):
             return []
-        results = []
-        for symbol, position in list(self.broker.positions_by_symbol.items()):
-            side = "sell" if position.quantity > 0 else "cover"
-            for attempt in range(3):
-                try:
-                    results.append(
-                        self.broker.submit_market_order(
-                            symbol, side, abs(position.quantity), next_bar_opens[symbol]
-                        )
-                    )
-                    break
-                except Exception as error:
-                    if attempt == 2:
-                        self.alert(f"Failed to flatten {symbol} after 3 attempts: {error}")
-                        raise
-        return results
+
+        def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
+            return self.broker.submit_market_order(symbol, side, quantity, next_bar_opens[symbol])
+
+        return self._close_all_or_halt(close)
+
+    def _close_all_or_halt(
+        self, close: Callable[[str, str, float], dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Close every position; if any stays open, block new entries."""
+        try:
+            return close_all(self._open_quantities(), close, alert=self.alert)
+        except FlattenError:
+            self.risk.kill_switch = True
+            raise
+
+    def _open_quantities(self) -> dict[str, float]:
+        return {
+            symbol: position.quantity
+            for symbol, position in self.broker.positions_by_symbol.items()
+        }
 
     def _close(
         self, symbol: str, quantity: float, next_bar_open: float, short: bool = False
@@ -203,16 +209,17 @@ class TradeExecutor:
                 )
             except Exception as error:
                 if attempt == 2:
-                    self.alert(f"Failed to close {symbol} after 3 attempts: {error}")
+                    send_alert(self.alert, f"Failed to close {symbol} after 3 attempts: {error}")
                     raise
         raise RuntimeError("unreachable")
 
     def _emergency_flatten(self) -> None:
-        for symbol, position in list(self.broker.positions_by_symbol.items()):
+        def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
+            position = self.broker.positions_by_symbol[symbol]
             price = self.broker._last_prices.get(symbol, position.average_price)
-            self._close_with_retry(
-                symbol, abs(position.quantity), price, short=position.quantity < 0
-            )
+            return self.broker.submit_market_order(symbol, side, quantity, price)
+
+        self._close_all_or_halt(close)
 
     def reset_day(self) -> None:
         self.trades_today = 0
