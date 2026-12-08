@@ -110,19 +110,24 @@ None. The regime decision was made: fix it in 0.4.
 
 ## Copilot review
 
-**Review passed; awaiting commits and PR.**
+**Review passed. The two commits are pushed; PR creation is pending GitHub sign-in.**
 
 Checks run:
 - `ruff check .`: PASS.
 - `ruff format --check .`: PASS.
 - `mypy trading_bot`: PASS (43 source files).
 - `pytest -q tests/safety/test_risk_fail_closed.py`: PASS (29 passed).
-- `pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=75`: PASS (143 passed, 77% overall coverage; risk 98%, execution 95%, stages 97%, fees 96%).
+- `pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=75`: PASS (143 passed, 77.32% overall coverage; risk 98%, execution 95%, stages 97%, fees 96%).
 - `bandit -r trading_bot -ll`: PASS (no issues).
 - `pip-audit`: PASS, no known vulnerabilities; the local `okkar-jr-trading` package was not found on PyPI and could not be audited.
 - `gitleaks detect --no-banner`: NOT RUN; gitleaks is not installed locally.
 - Revert test: stashed only `trading_bot/risk/engine.py` and `trading_bot/execution/engine.py`; safety tests produced the expected 19 failures and 10 passes. `git stash pop` restored both files byte-for-byte, and all 29 safety tests passed afterward.
+- CodeQL: NOT RUN; the CLI is not installed and the repository has no CodeQL workflow. No GitHub CI run exists yet because a PR has not been created.
 
 Findings: the initial `regime=None` blocker was addressed. The coverage floors are now met, and no safety tests were weakened.
 
-Commits and PR: pending.
+Commits:
+- `0111f6a3294ac169434dab2ea711e130ada0e49c` — `chore(repo): normalize line endings to lf`
+- `44cb8ce68fd94cad4dad09c146374e9a7f8613e7` — `fix(risk): require data age, halt, fees and regime inputs`
+
+PR: not created; the integrated GitHub browser is signed out and no PR-creation API is available here. [Open the PR form](https://github.com/Okkar06/Okkar-Jr-Trading/pull/new?base=main&head=fix/risk-fail-closed).
