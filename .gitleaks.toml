@@ -1,0 +1,23 @@
+# gitleaks configuration: all default rules, plus an allowlist for local
+# folders that are gitignored and never committed. Without it, `gitleaks dir .`
+# reports third-party sample keys from installed packages in .venv (license
+# identifiers, PEM header markers in key-parsing code), which hides real
+# findings. Tracked files and git history are still scanned in full.
+
+title = "okkar-jr-trading"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Gitignored local folders: virtualenv, generated graph, caches and build output"
+paths = [
+  '''(^|[\\/])\.venv[\\/]''',
+  '''(^|[\\/])graphify-out[\\/]''',
+  '''(^|[\\/])\.(mypy|ruff|pytest)_cache[\\/]''',
+  '''(^|[\\/])\.hypothesis[\\/]''',
+  '''(^|[\\/])__pycache__[\\/]''',
+  '''(^|[\\/])htmlcov[\\/]''',
+  '''(^|[\\/])(build|dist)[\\/]''',
+  '''\.egg-info[\\/]''',
+]
