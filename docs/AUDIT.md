@@ -247,6 +247,13 @@ loop is live. **S2** wrong results or a weakened guard. **S3** hygiene.
   are set (TigerBroker should still refuse).
 - The calendar tests miss the confirmed bugs above (2024-11-29, 2021-12-31).
 
+### Found later (ROADMAP 0.3, cross-check against exchange_calendars)
+- **S1: wrong Good Friday.** `_easter()` used `year // 4` and `year % 4`
+  where the algorithm needs `century // 4` and `century % 4`. Good Friday
+  came out wrong in 15 of 16 years from 2015 to 2030. The bot treated Good
+  Friday as a trading day (market closed) and marked another day as a
+  holiday. Fixed in 0.3.
+
 ## 7. Prioritized fix list
 
 Proposed as Feature 0.x items. Each needs human approval before work starts.

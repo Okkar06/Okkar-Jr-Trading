@@ -29,6 +29,8 @@ dev = [
   "bandit>=1.9,<2",
   "pip-audit>=2.10,<3",
   "pre-commit>=4.7,<5",
+  # Test-only reference calendar for the NYSE cross-check (tests/safety).
+  "exchange_calendars>=4.13,<5",
 ]
 
 [project.scripts]

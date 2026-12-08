@@ -45,11 +45,11 @@ jobs:
         run: mypy trading_bot
 
       - name: Tests with coverage
-        # Ratchet: the first draft is at 59% (branch coverage). Raise this floor
+        # Ratchet: 60.2% after ROADMAP 0.3 (branch coverage). Raise this floor
         # with every roadmap item until it reaches the 75% target from
         # testing-rules; never lower it. Per-module 90% floors for risk/,
         # execution/, stages/ and fees are a roadmap item 1 follow-up.
-        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=58
+        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=60
 
       - name: Bandit
         run: bandit -r trading_bot -ll
