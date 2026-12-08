@@ -9,7 +9,13 @@ class DecisionLogger:
     def log(self, *, symbol: str, decision: str, reason: str, inputs: dict, outcome: str) -> None:
         self.logger.info(
             json.dumps(
-                {"symbol": symbol, "decision": decision, "reason": reason, "inputs": inputs, "outcome": outcome},
+                {
+                    "symbol": symbol,
+                    "decision": decision,
+                    "reason": reason,
+                    "inputs": inputs,
+                    "outcome": outcome,
+                },
                 default=str,
                 sort_keys=True,
             )

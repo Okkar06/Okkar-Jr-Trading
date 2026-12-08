@@ -1,9 +1,13 @@
 from datetime import date, datetime
+
 from trading_bot.market import ET
 
 
 def check_watchlist(
-    symbols: list[str], headline_provider, llm_client, cache: dict[tuple[date, str], object] | None = None
+    symbols: list[str],
+    headline_provider,
+    llm_client,
+    cache: dict[tuple[date, str], object] | None = None,
 ) -> dict[str, object]:
     """Run one advisory news check per symbol per trading date."""
     cache = cache if cache is not None else {}
@@ -14,7 +18,8 @@ def check_watchlist(
         if key not in cache:
             try:
                 cache[key] = llm_client.news_check(symbol, headline_provider(symbol))
-            except Exception:
+            # Fail closed: any headline or LLM error means an advisory SKIP.
+            except Exception:  # noqa: BLE001
                 from trading_bot.ai.client import NewsDecision
 
                 cache[key] = NewsDecision(decision="SKIP", reason="News check failed", confidence=0)

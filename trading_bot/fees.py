@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from math import isfinite
+
+
 @dataclass(frozen=True)
 class FeeModel:
     minimum_per_order_usd: float = 0.0
@@ -7,7 +9,7 @@ class FeeModel:
     regulatory_per_share_usd: float = 0.0
     profit_to_fee_multiple: float = 2.0
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         values = (
             self.minimum_per_order_usd,
             self.per_share_usd,
@@ -29,9 +31,22 @@ class FeeModel:
         return 2 * self.order_fee(quantity)
 
     def profitable_after_fees(self, target_distance: float, quantity: float) -> bool:
-        if not isfinite(target_distance) or target_distance < 0 or not isfinite(quantity) or quantity < 0:
+        if (
+            not isfinite(target_distance)
+            or target_distance < 0
+            or not isfinite(quantity)
+            or quantity < 0
+        ):
             return False
-        return target_distance * quantity >= self.profit_to_fee_multiple * self.round_trip_fee(quantity)
+        return target_distance * quantity >= self.profit_to_fee_multiple * self.round_trip_fee(
+            quantity
+        )
+
+
+# Shared default used where callers pass no fee model. FeeModel is frozen, so
+# sharing one instance is safe. All fees are zero placeholders: see
+# docs/AUDIT.md item 0.8 and docs/ROADMAP.md item 5.
+ZERO_FEE_MODEL = FeeModel()
 
 
 def size_position(
@@ -51,6 +66,6 @@ def size_position(
         return 0.0
     raw = min(equity * risk_fraction / risk_per_share, equity / entry_price)
     if fractional:
-        scale = 10**precision
+        scale: int = 10**precision
         return int(raw * scale) / scale
     return float(int(raw))

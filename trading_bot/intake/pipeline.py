@@ -7,7 +7,7 @@ import yaml
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import ROOT, load_yaml
-from trading_bot.fees import FeeModel
+from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
 from trading_bot.strategies.spec_engine import load_spec
 
 REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
@@ -48,7 +48,7 @@ def validate_strategy(
     name: str,
     bars: list[dict],
     *,
-    fees: FeeModel = FeeModel(),
+    fees: FeeModel = ZERO_FEE_MODEL,
     starting_equity: float = 100.0,
 ) -> dict:
     universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
@@ -63,7 +63,9 @@ def validate_strategy(
     trading_dates = sorted({bar["timestamp"].date() for bar in bars})
     reasons = []
     if len(trading_dates) < 5:
-        raise ValueError("At least five distinct trading dates are required for an isolated holdout")
+        raise ValueError(
+            "At least five distinct trading dates are required for an isolated holdout"
+        )
     split = max(1, int(len(trading_dates) * 0.8))
     train_dates, holdout_dates = set(trading_dates[:split]), set(trading_dates[split:])
     train_bars = [bar for bar in bars if bar["timestamp"].date() in train_dates]
@@ -88,8 +90,11 @@ def validate_strategy(
         if fold_bars:
             fold_report = run_backtest(spec, fold_bars, starting_equity=starting_equity, fees=fees)
             walk_forward.append(
-                {"dates": len(fold_dates), "net_return_pct": fold_report.net_return_pct,
-                 "trades": fold_report.trades}
+                {
+                    "dates": len(fold_dates),
+                    "net_return_pct": fold_report.net_return_pct,
+                    "trades": fold_report.trades,
+                }
             )
 
     robustness = []
@@ -101,9 +106,10 @@ def validate_strategy(
                 step = values["step"]
                 if step <= 0 or values["max"] < values["min"]:
                     raise ValueError(f"Invalid parameter range for {indicator_id}.{parameter}")
-                values = [values["min"] + step * index for index in range(
-                    int((values["max"] - values["min"]) / step) + 1
-                )]
+                values = [
+                    values["min"] + step * index
+                    for index in range(int((values["max"] - values["min"]) / step) + 1)
+                ]
             if not isinstance(values, list):
                 continue
             for value in values:
@@ -119,16 +125,28 @@ def validate_strategy(
                         variant, train_bars, starting_equity=starting_equity, fees=fees
                     )
                     robustness.append(
-                        {"indicator": indicator_id, "parameter": parameter, "value": value,
-                         "net_return_pct": variant_report.net_return_pct}
+                        {
+                            "indicator": indicator_id,
+                            "parameter": parameter,
+                            "value": value,
+                            "net_return_pct": variant_report.net_return_pct,
+                        }
                     )
-    if len(robustness) >= 2 and sum(item["net_return_pct"] > 0 for item in robustness) < len(robustness) / 2:
+    if (
+        len(robustness) >= 2
+        and sum(item["net_return_pct"] > 0 for item in robustness) < len(robustness) / 2
+    ):
         reasons.append("profit appears only in a narrow parameter range")
     status = "REJECTED" if reasons else "BACKTEST_PASS"
-    item.update(status=status, reason="; ".join(reasons) if reasons else "Validation criteria passed.")
+    item.update(
+        status=status, reason="; ".join(reasons) if reasons else "Validation criteria passed."
+    )
     item.setdefault("holdout_uses", []).append(
-        {"version": spec.version, "period_start": str(min(holdout_dates)),
-         "period_end": str(max(holdout_dates))}
+        {
+            "version": spec.version,
+            "period_start": str(min(holdout_dates)),
+            "period_end": str(max(holdout_dates)),
+        }
     )
     registry["strategies"][name] = item
     _write_registry(registry)

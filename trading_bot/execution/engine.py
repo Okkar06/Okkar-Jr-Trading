@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, time
+from typing import Any
 
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeModel, size_position
@@ -23,9 +25,9 @@ class TradeExecutor:
         precision: int = 3,
         fractional_min_order_value: float = 1.0,
         jumpy_size_factor: float = 0.5,
-        alert=None,
+        alert: Callable[[str], None] | None = None,
         decision_logger: DecisionLogger | None = None,
-    ):
+    ) -> None:
         self.broker = broker
         self.risk = risk
         self.fees = fees
@@ -58,14 +60,16 @@ class TradeExecutor:
         live_mode: bool = False,
         margin_account: bool = False,
         shorts_paper_stage_passed: bool = False,
-    ) -> dict | None:
+    ) -> dict[str, Any] | None:
         side = side.lower()
         self.peak_equity = max(self.peak_equity, self.broker.equity())
         if self.risk.update_drawdown(self.broker.equity(), self.peak_equity):
             self._emergency_flatten()
-            return self._reject(symbol, "maximum drawdown kill switch", {})
+            self._reject(symbol, "maximum drawdown kill switch", {})
+            return None
         if self.trades_today >= self.max_trades_per_day:
-            return self._reject(symbol, "maximum trades per day reached", {})
+            self._reject(symbol, "maximum trades per day reached", {})
+            return None
         quantity = size_position(
             self.broker.equity(),
             entry_price,
@@ -76,10 +80,12 @@ class TradeExecutor:
         )
         quantity = self.risk.apply_regime_sizing(quantity, regime, self.jumpy_size_factor)
         if self.fractional and quantity * entry_price < self.fractional_min_order_value:
-            return self._reject(
-                symbol, "fractional order is below configured minimum value",
+            self._reject(
+                symbol,
+                "fractional order is below configured minimum value",
                 {"quantity": quantity, "price": entry_price},
             )
+            return None
         fees_ok = self.fees.profitable_after_fees(abs(take_profit - entry_price), quantity)
         accepted, reason = self.risk.assess_entry(
             symbol=symbol,
@@ -102,7 +108,8 @@ class TradeExecutor:
             earnings_clear=earnings_clear,
         )
         if not accepted:
-            return self._reject(symbol, reason, {"quantity": quantity, "price": entry_price})
+            self._reject(symbol, reason, {"quantity": quantity, "price": entry_price})
+            return None
         broker_side = "buy" if side == "long" else "short"
         try:
             result = self.broker.submit_market_order(
@@ -113,22 +120,30 @@ class TradeExecutor:
                 stop_loss=stop_price,
                 take_profit=take_profit,
             )
-        except Exception as error:
-            return self._reject(
+        # Fail closed: any broker error means no position and a logged reason.
+        except Exception as error:  # noqa: BLE001
+            self._reject(
                 symbol, f"order submission failed ({type(error).__name__})", {"quantity": quantity}
             )
+            return None
         self.trades_today += 1
         self.logger.log(
-            symbol=symbol, decision="ENTER", reason="risk approved", inputs={"quantity": quantity},
+            symbol=symbol,
+            decision="ENTER",
+            reason="risk approved",
+            inputs={"quantity": quantity},
             outcome=str(result),
         )
         return result
 
-    def _reject(self, symbol: str, reason: str, inputs: dict) -> None:
-        self.logger.log(symbol=symbol, decision="SKIP", reason=reason, inputs=inputs, outcome="no order")
-        return None
+    def _reject(self, symbol: str, reason: str, inputs: dict[str, Any]) -> None:
+        self.logger.log(
+            symbol=symbol, decision="SKIP", reason=reason, inputs=inputs, outcome="no order"
+        )
 
-    def manage_bar(self, symbol: str, bar: dict, next_bar_open: float) -> dict | None:
+    def manage_bar(
+        self, symbol: str, bar: dict[str, Any], next_bar_open: float
+    ) -> dict[str, Any] | None:
         position = self.broker.positions_by_symbol.get(symbol)
         if position is None:
             return None
@@ -150,7 +165,9 @@ class TradeExecutor:
     def update_trailing_stop(self, symbol: str, stop: float) -> None:
         self.broker.set_trailing_stop(symbol, stop)
 
-    def flatten(self, when: datetime, next_bar_opens: dict[str, float], flatten_at: time = time(15, 50)) -> list[dict]:
+    def flatten(
+        self, when: datetime, next_bar_opens: dict[str, float], flatten_at: time = time(15, 50)
+    ) -> list[dict[str, Any]]:
         if not flatten_due(when, flatten_at):
             return []
         results = []
@@ -170,10 +187,14 @@ class TradeExecutor:
                         raise
         return results
 
-    def _close(self, symbol: str, quantity: float, next_bar_open: float, short: bool = False) -> dict:
+    def _close(
+        self, symbol: str, quantity: float, next_bar_open: float, short: bool = False
+    ) -> dict[str, Any]:
         return self._close_with_retry(symbol, quantity, next_bar_open, short)
 
-    def _close_with_retry(self, symbol: str, quantity: float, price: float, short: bool = False) -> dict:
+    def _close_with_retry(
+        self, symbol: str, quantity: float, price: float, short: bool = False
+    ) -> dict[str, Any]:
         for attempt in range(3):
             try:
                 return self.broker.submit_market_order(
@@ -188,7 +209,9 @@ class TradeExecutor:
     def _emergency_flatten(self) -> None:
         for symbol, position in list(self.broker.positions_by_symbol.items()):
             price = self.broker._last_prices.get(symbol, position.average_price)
-            self._close_with_retry(symbol, abs(position.quantity), price, short=position.quantity < 0)
+            self._close_with_retry(
+                symbol, abs(position.quantity), price, short=position.quantity < 0
+            )
 
     def reset_day(self) -> None:
         self.trades_today = 0

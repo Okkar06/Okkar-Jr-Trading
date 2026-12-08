@@ -23,8 +23,10 @@ def base_spec():
         "allowed_regimes": ["CALM_TREND"],
         "indicators": [{"id": "average", "type": "SMA", "params": {"period": 2}}],
         "entry": [{"left": "close", "operator": ">", "right": "average"}],
-        "exit": {"stop_loss": {"type": "percent", "value": 0.01},
-                 "take_profit": {"type": "r_multiple", "value": 2}},
+        "exit": {
+            "stop_loss": {"type": "percent", "value": 0.01},
+            "take_profit": {"type": "r_multiple", "value": 2},
+        },
         "side": "long",
     }
 
@@ -57,8 +59,14 @@ def test_yaml_and_python_signals_only_use_provided_history():
     spec = StrategySpec.model_validate(base_spec())
     start = datetime(2024, 1, 2, 14, 30)
     history = [
-        {"timestamp": start + timedelta(minutes=i), "open": close, "high": close,
-         "low": close, "close": close, "volume": 100}
+        {
+            "timestamp": start + timedelta(minutes=i),
+            "open": close,
+            "high": close,
+            "low": close,
+            "close": close,
+            "volume": 100,
+        }
         for i, close in enumerate([10, 10, 12])
     ]
     assert signal(spec, history[:2]) is False
@@ -77,14 +85,25 @@ def test_deposits_are_separate_from_trading_pnl(tmp_path):
 
 def test_promotion_fails_missing_criteria_and_blocks_funds_in_drawdown():
     failed = promotion_report(
-        trading_days=0, trades=0, net_pnl=-1, max_drawdown_pct=20, risk_violations=1,
-        recent_daily_pnl=[-1], in_drawdown=True,
+        trading_days=0,
+        trades=0,
+        net_pnl=-1,
+        max_drawdown_pct=20,
+        risk_violations=1,
+        recent_daily_pnl=[-1],
+        in_drawdown=True,
     )
     assert failed["result"] == "FAIL"
     assert failed["recommendation"] == "DO NOT ADD FUNDS"
     passed = promotion_report(
-        trading_days=50, trades=60, net_pnl=100, max_drawdown_pct=5, risk_violations=0,
-        recent_daily_pnl=[1], in_drawdown=False, current_stage_index=0,
+        trading_days=50,
+        trades=60,
+        net_pnl=100,
+        max_drawdown_pct=5,
+        risk_violations=0,
+        recent_daily_pnl=[1],
+        in_drawdown=False,
+        current_stage_index=0,
     )
     assert passed["result"] == "PASS"
     assert passed["next_stage"] == "Stage 2"

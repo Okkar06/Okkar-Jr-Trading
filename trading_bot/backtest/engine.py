@@ -4,7 +4,7 @@ import math
 from dataclasses import asdict, dataclass
 from datetime import time
 
-from trading_bot.fees import FeeModel, size_position
+from trading_bot.fees import ZERO_FEE_MODEL, FeeModel, size_position
 from trading_bot.market import ET, entry_time_allowed, flatten_due
 from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
 
@@ -41,7 +41,9 @@ def _atr(spec: StrategySpec, bars: list[dict]) -> float:
     ranges = []
     for index, bar in enumerate(recent):
         previous = recent[index - 1]["close"] if index else bar["close"]
-        ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - previous), abs(bar["low"] - previous)))
+        ranges.append(
+            max(bar["high"] - bar["low"], abs(bar["high"] - previous), abs(bar["low"] - previous))
+        )
     return sum(ranges) / len(ranges) if ranges else 0
 
 
@@ -61,7 +63,7 @@ def run_backtest(
     bars: list[dict],
     *,
     starting_equity: float = 100.0,
-    fees: FeeModel = FeeModel(),
+    fees: FeeModel = ZERO_FEE_MODEL,
     risk_fraction: float = 0.01,
     fractional: bool = True,
     fractional_precision: int = 3,
@@ -70,10 +72,7 @@ def run_backtest(
 ) -> BacktestReport:
     """Run a conservative, single-symbol next-bar-open intraday backtest."""
     bars = sorted(bars, key=lambda bar: bar["timestamp"])
-    if any(
-        bar["timestamp"].tzinfo is None or bar["timestamp"].utcoffset() is None
-        for bar in bars
-    ):
+    if any(bar["timestamp"].tzinfo is None or bar["timestamp"].utcoffset() is None for bar in bars):
         raise ValueError("Backtest timestamps must be timezone-aware")
     cash, equity_peak = starting_equity, starting_equity
     equity_curve = [starting_equity]
@@ -86,7 +85,7 @@ def run_backtest(
             continue
         entry_bar = bars[i + 1]
         entry_time = entry_bar["timestamp"].astimezone(ET)
-        if not (entry_time.date() == bars[i]["timestamp"].astimezone(ET).date()):
+        if entry_time.date() != bars[i]["timestamp"].astimezone(ET).date():
             i += 1
             continue
         if not entry_time_allowed(entry_time):
@@ -97,9 +96,7 @@ def run_backtest(
         risk = _distance(spec.exit.stop_loss, entry, entry * 0.01, atr)
         stop = entry - risk
         target_distance = _distance(spec.exit.take_profit, entry, risk, atr)
-        quantity = size_position(
-            cash, entry, stop, risk_fraction, fractional, fractional_precision
-        )
+        quantity = size_position(cash, entry, stop, risk_fraction, fractional, fractional_precision)
         if quantity <= 0 or not fees.profitable_after_fees(target_distance, quantity):
             skipped += 1
             i += 1
@@ -117,7 +114,9 @@ def run_backtest(
         take_profit = entry + target_distance
         stop_price = stop
         trailing_distance = (
-            _distance(spec.exit.trailing_stop, entry, risk, atr) if spec.exit.trailing_stop else None
+            _distance(spec.exit.trailing_stop, entry, risk, atr)
+            if spec.exit.trailing_stop
+            else None
         )
         best_high = entry
         exit_price = None
@@ -162,7 +161,8 @@ def run_backtest(
         i = max(i + 1, exit_index + 1)
 
     returns = [
-        trades[index]["net_pnl"] / max(starting_equity + sum(t["net_pnl"] for t in trades[:index]), 1e-12)
+        trades[index]["net_pnl"]
+        / max(starting_equity + sum(t["net_pnl"] for t in trades[:index]), 1e-12)
         for index in range(len(trades))
     ]
     mean_return = sum(returns) / len(returns) if returns else 0

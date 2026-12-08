@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from math import isfinite
+from typing import Any
 
-from trading_bot.fees import FeeModel
+from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
 
 
 @dataclass
@@ -20,7 +21,7 @@ class PaperBroker:
     def __init__(
         self,
         starting_cash: float = 100.0,
-        fee_model: FeeModel = FeeModel(),
+        fee_model: FeeModel = ZERO_FEE_MODEL,
         slippage_bps: float = 5.0,
         allow_shorts: bool = False,
         fractional_shares: bool = True,
@@ -59,11 +60,16 @@ class PaperBroker:
         *,
         stop_loss: float | None = None,
         take_profit: float | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         side = side.lower()
         if side not in {"buy", "sell", "short", "cover"}:
             raise ValueError(f"Unsupported order side: {side}")
-        if not isfinite(quantity) or not isfinite(next_bar_open) or quantity <= 0 or next_bar_open <= 0:
+        if (
+            not isfinite(quantity)
+            or not isfinite(next_bar_open)
+            or quantity <= 0
+            or next_bar_open <= 0
+        ):
             raise ValueError("Quantity and price must be positive")
         if side == "short" and not self.allow_shorts:
             raise ValueError("Short selling is disabled")
@@ -85,9 +91,15 @@ class PaperBroker:
             self.positions_by_symbol[symbol] = Position(quantity, fill, fee, stop_loss, take_profit)
         elif side == "short":
             self.cash += fill * quantity - fee
-            self.positions_by_symbol[symbol] = Position(-quantity, fill, fee, stop_loss, take_profit)
+            self.positions_by_symbol[symbol] = Position(
+                -quantity, fill, fee, stop_loss, take_profit
+            )
         else:
-            pnl_gross = (fill - position.average_price) * quantity * (1 if position.quantity > 0 else -1)
+            if position is None:  # already rejected above; narrows the type
+                raise ValueError("Close order exceeds the existing position")
+            pnl_gross = (
+                (fill - position.average_price) * quantity * (1 if position.quantity > 0 else -1)
+            )
             allocated_entry_fee = position.entry_fees * quantity / abs(position.quantity)
             pnl = pnl_gross - allocated_entry_fee - fee
             if side == "sell":
@@ -105,7 +117,13 @@ class PaperBroker:
                 position.entry_fees -= allocated_entry_fee
         self.total_fees += fee
         self._last_prices[symbol] = fill
-        return {"symbol": symbol, "side": side, "quantity": quantity, "fill_price": fill, "fee": fee}
+        return {
+            "symbol": symbol,
+            "side": side,
+            "quantity": quantity,
+            "fill_price": fill,
+            "fee": fee,
+        }
 
     def mark(self, symbol: str, price: float) -> None:
         if not isfinite(price) or price <= 0:
@@ -119,23 +137,20 @@ class PaperBroker:
         else:
             position.trailing_stop = min(position.trailing_stop or stop, stop)
 
-    def flatten_all(self, next_bar_opens: dict[str, float]) -> list[dict]:
+    def flatten_all(self, next_bar_opens: dict[str, float]) -> list[dict[str, Any]]:
         fills = []
         for symbol, position in list(self.positions_by_symbol.items()):
             side = "sell" if position.quantity > 0 else "cover"
-            try:
-                fills.append(
-                    self.submit_market_order(
-                        symbol, side, abs(position.quantity), next_bar_opens[symbol]
-                    )
+            fills.append(
+                self.submit_market_order(
+                    symbol, side, abs(position.quantity), next_bar_opens[symbol]
                 )
-            except (KeyError, ValueError):
-                raise
+            )
         return fills
 
     def unrealized_pnl(self) -> float:
         return sum(
-            (self._last_prices.get(symbol, pos.average_price) - pos.average_price)
-            * pos.quantity - pos.entry_fees
+            (self._last_prices.get(symbol, pos.average_price) - pos.average_price) * pos.quantity
+            - pos.entry_fees
             for symbol, pos in self.positions_by_symbol.items()
         )

@@ -7,8 +7,16 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 INDICATOR_TYPES = {
-    "SMA", "EMA", "RSI", "ATR", "VWAP", "OPENING_RANGE_HIGH",
-    "OPENING_RANGE_LOW", "VOLUME_SMA", "PRIOR_DAY_HIGH", "PRIOR_DAY_LOW",
+    "SMA",
+    "EMA",
+    "RSI",
+    "ATR",
+    "VWAP",
+    "OPENING_RANGE_HIGH",
+    "OPENING_RANGE_LOW",
+    "VOLUME_SMA",
+    "PRIOR_DAY_HIGH",
+    "PRIOR_DAY_LOW",
 }
 OPERATORS = {">", "<", ">=", "<=", "crosses_above", "crosses_below"}
 
@@ -33,13 +41,21 @@ class Indicator(StrictModel):
         if self.type not in INDICATOR_TYPES:
             raise ValueError(f"Unsupported indicator: {self.type}")
         allowed_params = {
-            "SMA": {"period"}, "EMA": {"period"}, "RSI": {"period"},
-            "ATR": {"period"}, "VOLUME_SMA": {"period"},
-            "OPENING_RANGE_HIGH": {"bars"}, "OPENING_RANGE_LOW": {"bars"},
-            "VWAP": set(), "PRIOR_DAY_HIGH": set(), "PRIOR_DAY_LOW": set(),
+            "SMA": {"period"},
+            "EMA": {"period"},
+            "RSI": {"period"},
+            "ATR": {"period"},
+            "VOLUME_SMA": {"period"},
+            "OPENING_RANGE_HIGH": {"bars"},
+            "OPENING_RANGE_LOW": {"bars"},
+            "VWAP": set(),
+            "PRIOR_DAY_HIGH": set(),
+            "PRIOR_DAY_LOW": set(),
         }[self.type]
         if set(self.params) - allowed_params:
-            raise ValueError(f"Unsupported {self.type} parameters: {set(self.params) - allowed_params}")
+            raise ValueError(
+                f"Unsupported {self.type} parameters: {set(self.params) - allowed_params}"
+            )
         for key, value in self.params.items():
             if not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{self.type}.{key} must be a positive integer")
@@ -142,13 +158,27 @@ def _indicator_value(indicator: Indicator, history: list[dict], index: int) -> f
         true_ranges = []
         for i, bar in enumerate(bars[-period:]):
             prior_close = bars[-period + i - 1]["close"] if i else bar["close"]
-            true_ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - prior_close), abs(bar["low"] - prior_close)))
+            true_ranges.append(
+                max(
+                    bar["high"] - bar["low"],
+                    abs(bar["high"] - prior_close),
+                    abs(bar["low"] - prior_close),
+                )
+            )
         return sum(true_ranges) / len(true_ranges)
     if kind == "VWAP":
         today = bars[-1]["timestamp"].date()
         session_bars = [bar for bar in bars if bar["timestamp"].date() == today]
         volume = sum(bar["volume"] for bar in session_bars)
-        return sum(((bar["high"] + bar["low"] + bar["close"]) / 3) * bar["volume"] for bar in session_bars) / volume if volume else None
+        return (
+            sum(
+                ((bar["high"] + bar["low"] + bar["close"]) / 3) * bar["volume"]
+                for bar in session_bars
+            )
+            / volume
+            if volume
+            else None
+        )
     if kind == "VOLUME_SMA":
         if len(bars) < period:
             return None
@@ -158,7 +188,11 @@ def _indicator_value(indicator: Indicator, history: list[dict], index: int) -> f
         opening = same_day[: int(params.get("bars", 5))]
         if len(opening) < int(params.get("bars", 5)):
             return None
-        return max(bar["high"] for bar in opening) if kind.endswith("HIGH") else min(bar["low"] for bar in opening)
+        return (
+            max(bar["high"] for bar in opening)
+            if kind.endswith("HIGH")
+            else min(bar["low"] for bar in opening)
+        )
     if kind in {"PRIOR_DAY_HIGH", "PRIOR_DAY_LOW"}:
         today = bars[-1]["timestamp"].date()
         prior = [bar for bar in bars if bar["timestamp"].date() < today]
@@ -166,7 +200,11 @@ def _indicator_value(indicator: Indicator, history: list[dict], index: int) -> f
             return None
         prior_day = prior[-1]["timestamp"].date()
         daily = [bar for bar in prior if bar["timestamp"].date() == prior_day]
-        return max(bar["high"] for bar in daily) if kind.endswith("HIGH") else min(bar["low"] for bar in daily)
+        return (
+            max(bar["high"] for bar in daily)
+            if kind.endswith("HIGH")
+            else min(bar["low"] for bar in daily)
+        )
     return None
 
 
@@ -185,21 +223,43 @@ def signal(spec: StrategySpec, history: list[dict]) -> bool:
     current_index = len(history) - 1
     current = history[-1]
     values = {item.id: _indicator_value(item, history, current_index) for item in spec.indicators}
-    previous_values = {item.id: _indicator_value(item, history, current_index - 1) for item in spec.indicators} if current_index else {}
+    previous_values = (
+        {item.id: _indicator_value(item, history, current_index - 1) for item in spec.indicators}
+        if current_index
+        else {}
+    )
     for condition in spec.entry:
-        left, right = _operand(condition.left, current, values), _operand(condition.right, current, values)
+        left, right = (
+            _operand(condition.left, current, values),
+            _operand(condition.right, current, values),
+        )
         if left is None or right is None:
             return False
         op = condition.operator
         passed = {
-            ">": left > right, "<": left < right, ">=": left >= right, "<=": left <= right
+            ">": left > right,
+            "<": left < right,
+            ">=": left >= right,
+            "<=": left <= right,
         }.get(op)
         if op in {"crosses_above", "crosses_below"}:
-            prev_left = _operand(condition.left, history[current_index - 1], previous_values) if current_index else None
-            prev_right = _operand(condition.right, history[current_index - 1], previous_values) if current_index else None
+            prev_left = (
+                _operand(condition.left, history[current_index - 1], previous_values)
+                if current_index
+                else None
+            )
+            prev_right = (
+                _operand(condition.right, history[current_index - 1], previous_values)
+                if current_index
+                else None
+            )
             if prev_left is None or prev_right is None:
                 return False
-            passed = prev_left <= prev_right and left > right if op == "crosses_above" else prev_left >= prev_right and left < right
+            passed = (
+                prev_left <= prev_right and left > right
+                if op == "crosses_above"
+                else prev_left >= prev_right and left < right
+            )
         if not passed:
             return False
     return True

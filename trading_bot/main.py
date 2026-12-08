@@ -6,10 +6,10 @@ import sys
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import ROOT, Settings, load_yaml
+from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeModel
 from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
-from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.review.report import write_review
 from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.spec_engine import load_spec
@@ -76,9 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(result, indent=2, allow_nan=False))
             return 0 if result["status"] == "BACKTEST_PASS" else 1
         spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
-        report = run_backtest(
-            spec, bars, starting_equity=args.starting_equity, fees=_fee_model()
-        )
+        report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=_fee_model())
         print(json.dumps(report.to_dict(), indent=2, allow_nan=False))
         return 0
     if args.command == "promotion_report":
@@ -95,7 +93,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2))
         return 0 if result["result"] == "PASS" else 1
     if args.command == "review":
-        path = write_review(args.output, trades=[], net_pnl=0, fees=0, strategy_results={}, issues=["No trade data source configured."])
+        path = write_review(
+            args.output,
+            trades=[],
+            net_pnl=0,
+            fees=0,
+            strategy_results={},
+            issues=["No trade data source configured."],
+        )
         print(path)
         return 0
     settings = Settings.from_env()
@@ -105,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
         TigerBroker(settings.live_trading, args.confirm_live).require_live_guards()
     active = eligible_strategies(args.command)
     if not active:
-        raise RuntimeError(f"{args.command.title()} mode requires approved strategies; none are eligible")
+        raise RuntimeError(
+            f"{args.command.title()} mode requires approved strategies; none are eligible"
+        )
     raise RuntimeError(
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
