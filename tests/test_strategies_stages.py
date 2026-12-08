@@ -83,6 +83,20 @@ def test_deposits_are_separate_from_trading_pnl(tmp_path):
     assert ledger.db.execute("SELECT COUNT(*) FROM stage_history").fetchone()[0] == 0
 
 
+def test_stage_ledger_validates_and_records_transactions(tmp_path):
+    ledger = StageLedger(tmp_path / "ledger.sqlite")
+    for kind, amount in [("transfer", 10), ("deposit", 0), ("withdrawal", -1)]:
+        with pytest.raises(ValueError):
+            ledger.transaction(kind, amount, "2024-01-01")
+
+    ledger.record_stage("paper", "2024-01-01", "2024-01-31", 12, 4.5, 1.5, 2.0, "sample", "PASS")
+    row = ledger.db.execute(
+        "SELECT stage, trades, net_pnl, fees, result FROM stage_history"
+    ).fetchone()
+    assert row == ("paper", 12, 4.5, 1.5, "PASS")
+    assert ledger.external_cash_flow() == 0
+
+
 def test_promotion_fails_missing_criteria_and_blocks_funds_in_drawdown():
     failed = promotion_report(
         trading_days=0,
@@ -108,6 +122,56 @@ def test_promotion_fails_missing_criteria_and_blocks_funds_in_drawdown():
     assert passed["result"] == "PASS"
     assert passed["next_stage"] == "Stage 2"
     assert passed["recommendation"] == "NEXT STEP ONLY: Stage 2"
+
+
+def test_promotion_checks_live_performance_recent_losses_and_bad_inputs():
+    live_mismatch = promotion_report(
+        trading_days=50,
+        trades=60,
+        net_pnl=100,
+        max_drawdown_pct=5,
+        risk_violations=0,
+        recent_daily_pnl=[1],
+        in_drawdown=False,
+        live_pnl=50,
+        paper_pnl=100,
+    )
+    assert live_mismatch["criteria"]["live performance within paper tolerance"] is False
+    assert live_mismatch["result"] == "FAIL"
+
+    recent_loss = promotion_report(
+        trading_days=50,
+        trades=60,
+        net_pnl=100,
+        max_drawdown_pct=5,
+        risk_violations=0,
+        recent_daily_pnl=[-1, -1, -1],
+        in_drawdown=False,
+    )
+    assert recent_loss["result"] == "PASS"
+    assert recent_loss["recommendation"] == "DO NOT ADD FUNDS"
+
+    with pytest.raises(ValueError, match="finite"):
+        promotion_report(
+            trading_days=50,
+            trades=60,
+            net_pnl=float("nan"),
+            max_drawdown_pct=5,
+            risk_violations=0,
+            recent_daily_pnl=[],
+            in_drawdown=False,
+        )
+    with pytest.raises(ValueError, match="outside"):
+        promotion_report(
+            trading_days=50,
+            trades=60,
+            net_pnl=100,
+            max_drawdown_pct=5,
+            risk_violations=0,
+            recent_daily_pnl=[],
+            in_drawdown=False,
+            current_stage_index=999,
+        )
 
 
 def test_invalid_llm_response_fails_safe_to_skip(monkeypatch):

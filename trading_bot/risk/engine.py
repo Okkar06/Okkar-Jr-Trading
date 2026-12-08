@@ -3,6 +3,9 @@ from datetime import datetime
 from math import isfinite
 
 from trading_bot.market import entry_time_allowed, market_is_open
+from trading_bot.regime.classifier import Regime
+
+KNOWN_REGIMES = frozenset(regime.value for regime in Regime)
 
 
 @dataclass(frozen=True)
@@ -44,23 +47,33 @@ class RiskEngine:
         daily_pnl: float,
         open_positions: dict[str, float],
         when: datetime,
-        data_age_seconds: float = 0.0,
+        # Fail closed: these have no defaults. Callers must state them, and
+        # None means "unknown", which rejects the entry.
+        data_age_seconds: float | None,
+        halted: bool | None,
+        fees_ok: bool,
+        regime: str | None,
         data_stale_seconds: float = 60.0,
-        halted: bool = False,
-        fees_ok: bool = True,
         shorts_ready: bool = False,
         live_mode: bool = False,
         margin_account: bool = False,
         shorts_paper_stage_passed: bool = False,
         margin_minimum: float | None = None,
-        regime: str | None = None,
         shortable: bool = False,
         earnings_clear: bool = False,
     ) -> tuple[bool, str]:
         if self.kill_switch:
             return False, "kill switch active"
+        if regime is None:
+            return False, "market regime unknown"
+        if regime not in KNOWN_REGIMES:
+            return False, "unrecognized market regime"
         if regime == "CRASH":
             return False, "CRASH regime blocks new entries"
+        if data_age_seconds is None:
+            return False, "market data age unknown"
+        if halted is None:
+            return False, "halt status unknown"
         finite_inputs = (quantity, price, equity, daily_pnl, data_age_seconds, data_stale_seconds)
         if not all(isfinite(value) for value in finite_inputs):
             return False, "non-finite risk input"
@@ -77,7 +90,7 @@ class RiskEngine:
                 return False, "market is closed"
             if not entry_time_allowed(when):
                 return False, "entry blocked by intraday time window"
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError):
             return False, "invalid market timestamp"
         if daily_pnl <= -equity * self.limits.daily_loss_limit_pct:
             return False, "daily loss limit reached"
