@@ -1,0 +1,26 @@
+from trading_bot.execution.base import BrokerInterface
+
+
+class TigerBroker:
+    """Fail-closed Tiger adapter placeholder; SDK calls must be verified before use."""
+
+    def __init__(self, live_enabled: bool = False, confirm_live: bool = False):
+        self.live_enabled = live_enabled
+        self.confirm_live = confirm_live
+
+    def account(self):
+        raise NotImplementedError("# TODO(verify tigeropen): verify read-only account API")
+
+    def positions(self):
+        raise NotImplementedError("# TODO(verify tigeropen): verify read-only positions API")
+
+    def quotes(self, symbols):
+        raise NotImplementedError("# TODO(verify tigeropen): verify quote API")
+
+    def submit_market_order(self, *args, **kwargs):
+        raise RuntimeError("Tiger order placement is untested and disabled")
+
+    def require_live_guards(self):
+        if not self.live_enabled or not self.confirm_live:
+            raise RuntimeError("Live mode requires LIVE_TRADING=true and --confirm-live")
+        raise RuntimeError("Live order placement remains disabled pending Tiger SDK verification")

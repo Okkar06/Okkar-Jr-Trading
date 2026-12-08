@@ -1,0 +1,42 @@
+from dataclasses import dataclass
+from math import ceil
+
+
+@dataclass(frozen=True)
+class FeeModel:
+    minimum_per_order_usd: float = 0.0
+    per_share_usd: float = 0.0
+    regulatory_per_share_usd: float = 0.0
+    profit_to_fee_multiple: float = 2.0
+
+    def order_fee(self, quantity: float) -> float:
+        return max(
+            self.minimum_per_order_usd,
+            abs(quantity) * (self.per_share_usd + self.regulatory_per_share_usd),
+        )
+
+    def round_trip_fee(self, quantity: float) -> float:
+        return 2 * self.order_fee(quantity)
+
+    def profitable_after_fees(self, target_distance: float, quantity: float) -> bool:
+        return target_distance * quantity >= self.profit_to_fee_multiple * self.round_trip_fee(quantity)
+
+
+def size_position(
+    equity: float,
+    entry_price: float,
+    stop_price: float,
+    risk_fraction: float = 0.01,
+    fractional: bool = True,
+    precision: int = 3,
+) -> float:
+    if min(equity, entry_price, risk_fraction) <= 0 or stop_price <= 0:
+        return 0.0
+    risk_per_share = abs(entry_price - stop_price)
+    if risk_per_share == 0:
+        return 0.0
+    raw = min(equity * risk_fraction / risk_per_share, equity / entry_price)
+    if fractional:
+        scale = 10**precision
+        return int(raw * scale) / scale
+    return float(int(raw))

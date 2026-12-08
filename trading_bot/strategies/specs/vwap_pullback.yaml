@@ -1,0 +1,20 @@
+name: vwap-pullback
+version: "0.1.0"
+description: "Unproven example: close above VWAP."
+source:
+  tool: manual
+  reference: "Illustrative only; not validated."
+  external_results: "UNTRUSTED: no performance claims."
+timeframe: 5min
+universe: default
+allowed_regimes: [CALM_TREND, SIDEWAYS]
+indicators:
+  - id: session_vwap
+    type: VWAP
+    params: {}
+entry:
+  - {left: close, operator: ">", right: session_vwap}
+exit:
+  stop_loss: {type: atr, value: 1}
+  take_profit: {type: r_multiple, value: 2}
+side: long

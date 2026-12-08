@@ -1,0 +1,21 @@
+name: opening-range-breakout
+version: "0.1.0"
+description: "Unproven example: close above the opening range."
+source:
+  tool: manual
+  reference: "Illustrative only; not validated."
+  external_results: "UNTRUSTED: no performance claims."
+timeframe: 1min
+universe: default
+allowed_regimes: [CALM_TREND, JUMPY]
+indicators:
+  - id: or_high
+    type: OPENING_RANGE_HIGH
+    params: {bars: 5}
+entry:
+  - {left: close, operator: ">", right: or_high}
+exit:
+  stop_loss: {type: percent, value: 0.01}
+  take_profit: {type: r_multiple, value: 2}
+  trailing_stop: {type: percent, value: 0.01}
+side: long

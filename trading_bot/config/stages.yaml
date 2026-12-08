@@ -1,0 +1,14 @@
+stages:
+  - {name: "Stage 1", mode: paper, starting_equity: 100}
+  - {name: "Stage 2", mode: paper, starting_equity: 500}
+  - {name: "Stage 3", mode: live, starting_equity: 100}
+  - {name: "Stage 4", mode: live, starting_equity: 200}
+  - {name: "Stage 5", mode: live, starting_equity: 500}
+later_live_steps: []
+promotion:
+  min_trading_days: 40
+  min_trades: 50
+  max_drawdown_pct: 0.15
+  live_paper_tolerance_pct: 0.05
+  recent_loss_days: 10
+  shorts_paper_stage_passed: false
