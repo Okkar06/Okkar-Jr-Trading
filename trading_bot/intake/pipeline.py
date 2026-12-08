@@ -111,6 +111,13 @@ def validate_strategy(
     item["content_sha256"] = fingerprint
     if any(entry["version"] == spec.version for entry in item.get("holdout_uses", [])):
         raise ValueError("The locked holdout has already been used for this strategy version")
+    # Refuse before running: a zero-fee result means nothing and would use up
+    # the once-per-version holdout (ROADMAP 0.8).
+    if fees.is_unconfigured:
+        raise ValueError(
+            "Validation refused: fees are not configured (every fee value is zero). "
+            "Fill in trading_bot/config/fees.yaml first."
+        )
     trading_dates = sorted({bar["timestamp"].date() for bar in bars})
     reasons = []
     if len(trading_dates) < 5:

@@ -19,6 +19,16 @@ class FeeModel:
         if not all(isfinite(value) and value >= 0 for value in values):
             raise ValueError("Fee model values must be finite and non-negative")
 
+    @property
+    def is_unconfigured(self) -> bool:
+        """True while every cost is zero (the placeholder config). Results would
+        then ignore fees, so validation refuses and backtests need an opt-in."""
+        return (
+            self.minimum_per_order_usd == 0
+            and self.per_share_usd == 0
+            and self.regulatory_per_share_usd == 0
+        )
+
     def order_fee(self, quantity: float) -> float:
         if not isfinite(quantity):
             raise ValueError("Order quantity must be finite")

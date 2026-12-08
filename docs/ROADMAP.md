@@ -30,7 +30,7 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 | 0.5 | SAFETY: flatten every symbol | done | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
 | 0.6 | SAFETY: broker close-side validation | done | `sell` only closes longs, `cover` only closes shorts; tests for both mismatches. |
 | 0.7 | Security: strategy name and spec hash | in review (PR #15) | Spec `name` matches a strict slug pattern (path traversal test). Registry stores a content hash, and any content change without a version bump resets the status to `CANDIDATE`. |
-| 0.8 | SAFETY: unconfigured fees | todo | Behavior decided by the human (refuse, or require an explicit flag) when fees.yaml is all zeros; tests cover it. |
+| 0.8 | SAFETY: unconfigured fees | in review | Behavior decided by the human (refuse, or require an explicit flag) when fees.yaml is all zeros; tests cover it. |
 
 ## Features (kickoff Part E order)
 
