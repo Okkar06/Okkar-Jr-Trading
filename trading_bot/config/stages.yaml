@@ -5,6 +5,7 @@ stages:
   - {name: "Stage 4", mode: live, starting_equity: 200}
   - {name: "Stage 5", mode: live, starting_equity: 500}
 later_live_steps: []
+short_margin_minimum: 2000
 promotion:
   min_trading_days: 40
   min_trades: 50

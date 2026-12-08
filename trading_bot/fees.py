@@ -1,7 +1,5 @@
 from dataclasses import dataclass
-from math import ceil
-
-
+from math import isfinite
 @dataclass(frozen=True)
 class FeeModel:
     minimum_per_order_usd: float = 0.0
@@ -9,7 +7,19 @@ class FeeModel:
     regulatory_per_share_usd: float = 0.0
     profit_to_fee_multiple: float = 2.0
 
+    def __post_init__(self):
+        values = (
+            self.minimum_per_order_usd,
+            self.per_share_usd,
+            self.regulatory_per_share_usd,
+            self.profit_to_fee_multiple,
+        )
+        if not all(isfinite(value) and value >= 0 for value in values):
+            raise ValueError("Fee model values must be finite and non-negative")
+
     def order_fee(self, quantity: float) -> float:
+        if not isfinite(quantity):
+            raise ValueError("Order quantity must be finite")
         return max(
             self.minimum_per_order_usd,
             abs(quantity) * (self.per_share_usd + self.regulatory_per_share_usd),
@@ -19,6 +29,8 @@ class FeeModel:
         return 2 * self.order_fee(quantity)
 
     def profitable_after_fees(self, target_distance: float, quantity: float) -> bool:
+        if not isfinite(target_distance) or target_distance < 0 or not isfinite(quantity) or quantity < 0:
+            return False
         return target_distance * quantity >= self.profit_to_fee_multiple * self.round_trip_fee(quantity)
 
 
@@ -30,6 +42,8 @@ def size_position(
     fractional: bool = True,
     precision: int = 3,
 ) -> float:
+    if not all(isfinite(value) for value in (equity, entry_price, stop_price, risk_fraction)):
+        return 0.0
     if min(equity, entry_price, risk_fraction) <= 0 or stop_price <= 0:
         return 0.0
     risk_per_share = abs(entry_price - stop_price)

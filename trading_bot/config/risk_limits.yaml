@@ -3,4 +3,6 @@ daily_loss_limit_pct: 0.03
 max_drawdown_pct: 0.15
 max_open_positions: 2
 max_stock_exposure_pct: 0.50
+short_margin_minimum: 2000
 data_stale_seconds: 60
+jumpy_size_factor: 0.5

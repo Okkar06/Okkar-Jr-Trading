@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from math import isfinite
 
 from trading_bot.fees import FeeModel
 
@@ -24,6 +25,10 @@ class PaperBroker:
         allow_shorts: bool = False,
         fractional_shares: bool = True,
     ):
+        if not isfinite(starting_cash) or starting_cash < 0:
+            raise ValueError("Starting cash must be finite and non-negative")
+        if not isfinite(slippage_bps) or slippage_bps < 0:
+            raise ValueError("Slippage must be finite and non-negative")
         self.cash = starting_cash
         self.fees = fee_model
         self.slippage_bps = slippage_bps
@@ -58,7 +63,7 @@ class PaperBroker:
         side = side.lower()
         if side not in {"buy", "sell", "short", "cover"}:
             raise ValueError(f"Unsupported order side: {side}")
-        if quantity <= 0 or next_bar_open <= 0:
+        if not isfinite(quantity) or not isfinite(next_bar_open) or quantity <= 0 or next_bar_open <= 0:
             raise ValueError("Quantity and price must be positive")
         if side == "short" and not self.allow_shorts:
             raise ValueError("Short selling is disabled")
@@ -83,20 +88,28 @@ class PaperBroker:
             self.positions_by_symbol[symbol] = Position(-quantity, fill, fee, stop_loss, take_profit)
         else:
             pnl_gross = (fill - position.average_price) * quantity * (1 if position.quantity > 0 else -1)
-            pnl = pnl_gross - position.entry_fees * quantity / abs(position.quantity) - fee
+            allocated_entry_fee = position.entry_fees * quantity / abs(position.quantity)
+            pnl = pnl_gross - allocated_entry_fee - fee
             if side == "sell":
                 self.cash += fill * quantity - fee
             else:
                 self.cash -= fill * quantity + fee
             self.realized_pnl += pnl
             self.daily_pnl += pnl
-            self.closed_trades += 1
-            del self.positions_by_symbol[symbol]
+            remaining = abs(position.quantity) - quantity
+            if remaining == 0:
+                self.closed_trades += 1
+                del self.positions_by_symbol[symbol]
+            else:
+                position.quantity = remaining * (1 if position.quantity > 0 else -1)
+                position.entry_fees -= allocated_entry_fee
         self.total_fees += fee
         self._last_prices[symbol] = fill
         return {"symbol": symbol, "side": side, "quantity": quantity, "fill_price": fill, "fee": fee}
 
     def mark(self, symbol: str, price: float) -> None:
+        if not isfinite(price) or price <= 0:
+            raise ValueError("Mark price must be finite and positive")
         self._last_prices[symbol] = price
 
     def set_trailing_stop(self, symbol: str, stop: float) -> None:
@@ -123,6 +136,6 @@ class PaperBroker:
     def unrealized_pnl(self) -> float:
         return sum(
             (self._last_prices.get(symbol, pos.average_price) - pos.average_price)
-            * pos.quantity
+            * pos.quantity - pos.entry_fees
             for symbol, pos in self.positions_by_symbol.items()
         )

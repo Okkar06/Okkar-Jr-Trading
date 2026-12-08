@@ -27,13 +27,13 @@ def _last_weekday(year: int, month: int, weekday: int) -> date:
 def _easter(year: int) -> date:
     a, b = year % 19, year // 100
     c, d, e = year % 100, year // 4, year % 4
-    f, g = (b + 8) // 25, (b - (b + 8) // 25 + 1) // 3
+    g = (b - (b + 8) // 25 + 1) // 3
     h = (19 * a + b - d - g + 15) % 30
     i, k = c // 4, c % 4
-    l = (32 + 2 * e + 2 * i - h - k) % 7
-    m = (a + 11 * h + 22 * l) // 451
-    month = (h + l - 7 * m + 114) // 31
-    return date(year, month, (h + l - 7 * m + 114) % 31 + 1)
+    weekday_offset = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * weekday_offset) // 451
+    month = (h + weekday_offset - 7 * m + 114) // 31
+    return date(year, month, (h + weekday_offset - 7 * m + 114) % 31 + 1)
 
 
 def market_holidays(year: int) -> set[date]:
@@ -50,7 +50,15 @@ def market_holidays(year: int) -> set[date]:
     }
     if year >= 2022:
         holidays.add(_observed(date(year, 6, 19)))
+    if _observed(date(year + 1, 1, 1)).year == year:
+        holidays.add(_observed(date(year + 1, 1, 1)))
     return holidays
+
+
+def _local(when: datetime) -> datetime:
+    if when.tzinfo is None or when.utcoffset() is None:
+        raise ValueError("Market timestamps must be timezone-aware")
+    return when.astimezone(ET)
 
 
 def is_trading_day(day: date) -> bool:
@@ -68,14 +76,14 @@ def session_close(day: date) -> time:
 
 
 def market_is_open(when: datetime) -> bool:
-    local = when.astimezone(ET)
+    local = _local(when)
     return is_trading_day(local.date()) and time(9, 30) <= local.time().replace(tzinfo=None) < session_close(local.date())
 
 
 def entry_time_allowed(
     when: datetime, minutes_after_open: int = 5, minutes_before_close: int = 30
 ) -> bool:
-    local = when.astimezone(ET)
+    local = _local(when)
     if not market_is_open(local):
         return False
     opening = datetime.combine(local.date(), time(9, 30), ET) + timedelta(minutes=minutes_after_open)
@@ -86,6 +94,6 @@ def entry_time_allowed(
 
 
 def flatten_due(when: datetime, flatten_at: time = time(15, 50)) -> bool:
-    local = when.astimezone(ET)
+    local = _local(when)
     close = session_close(local.date())
     return is_trading_day(local.date()) and local.time().replace(tzinfo=None) >= min(flatten_at, close)

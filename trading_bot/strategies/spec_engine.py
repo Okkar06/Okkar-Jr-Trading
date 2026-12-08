@@ -32,6 +32,17 @@ class Indicator(StrictModel):
     def valid_indicator(self):
         if self.type not in INDICATOR_TYPES:
             raise ValueError(f"Unsupported indicator: {self.type}")
+        allowed_params = {
+            "SMA": {"period"}, "EMA": {"period"}, "RSI": {"period"},
+            "ATR": {"period"}, "VOLUME_SMA": {"period"},
+            "OPENING_RANGE_HIGH": {"bars"}, "OPENING_RANGE_LOW": {"bars"},
+            "VWAP": set(), "PRIOR_DAY_HIGH": set(), "PRIOR_DAY_LOW": set(),
+        }[self.type]
+        if set(self.params) - allowed_params:
+            raise ValueError(f"Unsupported {self.type} parameters: {set(self.params) - allowed_params}")
+        for key, value in self.params.items():
+            if not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{self.type}.{key} must be a positive integer")
         return self
 
 
@@ -47,10 +58,15 @@ class Condition(StrictModel):
         return self
 
 
+class ExitRule(StrictModel):
+    type: Literal["atr", "percent", "r_multiple"]
+    value: float = Field(gt=0)
+
+
 class Exit(StrictModel):
-    stop_loss: dict
-    take_profit: dict
-    trailing_stop: dict | None = None
+    stop_loss: ExitRule
+    take_profit: ExitRule
+    trailing_stop: ExitRule | None = None
 
 
 class StrategySpec(StrictModel):
@@ -71,6 +87,14 @@ class StrategySpec(StrictModel):
     def validate_content(self):
         if not self.entry:
             raise ValueError("At least one entry condition is required")
+        indicator_ids = [item.id for item in self.indicators]
+        if len(indicator_ids) != len(set(indicator_ids)):
+            raise ValueError("Indicator ids must be unique")
+        valid_operands = set(indicator_ids) | {"close", "open", "high", "low", "volume"}
+        for condition in self.entry:
+            for operand in (condition.left, condition.right):
+                if isinstance(operand, str) and operand not in valid_operands:
+                    raise ValueError(f"Unknown condition operand: {operand}")
         for regime in self.allowed_regimes:
             if regime not in {"CALM_TREND", "SIDEWAYS", "JUMPY"}:
                 raise ValueError(f"Unsupported regime: {regime}")
@@ -121,8 +145,10 @@ def _indicator_value(indicator: Indicator, history: list[dict], index: int) -> f
             true_ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - prior_close), abs(bar["low"] - prior_close)))
         return sum(true_ranges) / len(true_ranges)
     if kind == "VWAP":
-        volume = sum(bar["volume"] for bar in bars)
-        return sum(((bar["high"] + bar["low"] + bar["close"]) / 3) * bar["volume"] for bar in bars) / volume if volume else None
+        today = bars[-1]["timestamp"].date()
+        session_bars = [bar for bar in bars if bar["timestamp"].date() == today]
+        volume = sum(bar["volume"] for bar in session_bars)
+        return sum(((bar["high"] + bar["low"] + bar["close"]) / 3) * bar["volume"] for bar in session_bars) / volume if volume else None
     if kind == "VOLUME_SMA":
         if len(bars) < period:
             return None
