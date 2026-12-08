@@ -75,7 +75,7 @@ None.
 
 ## Copilot review
 
-**Review passed; commits and PR pending.**
+**Review passed; commits pushed and PR #11 open.**
 
 The r1 finding is fixed: `close_all` now rejects non-positive retry counts
 before attempting any close, and the new regression cases fail if that guard
@@ -107,7 +107,14 @@ Checks:
   `trading_bot/data/base.py`, and `trading_bot/execution/base.py`; none are
   in 005's changed files. Auto-detection emitted a Python runtime warning,
   but database creation and analysis completed.
+- GitHub PR checks `checks` and `secrets`: PASS.
 - `git diff --check`: PASS.
 
 Findings: none blocking. The five CodeQL results are unrelated protocol
-declarations. No commit or PR has been made yet.
+declarations.
+
+Commits:
+- `395219cf4f1efc79a784bda035e92b72609eeb6f` — `fix(execution): flatten every position even when one close fails`
+- `dc34ec4ac1e4d7ce189cc92a26eb67fb92b0d3d1` — `docs(copilot): keep copilot to review, test and commit`
+
+PR: [#11](https://github.com/Okkar06/Okkar-Jr-Trading/pull/11).
