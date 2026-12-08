@@ -45,8 +45,10 @@ jobs:
         run: mypy trading_bot
 
       - name: Tests with coverage
-        # Overall floor is enforced here; testing-rules also sets per-module floors.
-        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=75
+        # Ratchet: 77.8% after ROADMAP 0.5 (branch coverage), above the 75% target
+        # from testing-rules. Never lower it. Per-module 90% floors for risk/,
+        # execution/, stages/ and fees are a roadmap item 1 follow-up.
+        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=77
 
       - name: Bandit
         run: bandit -r trading_bot -ll

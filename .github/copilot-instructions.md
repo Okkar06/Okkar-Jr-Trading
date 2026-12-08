@@ -19,6 +19,11 @@ When asked to process a handoff:
 Never commit to main, never use --no-verify, never commit secrets or
 graphify-out/.
 
+Stay in your role: do not write or change application code, tests, CI
+thresholds or docs beyond the "Copilot review" section. If you think code,
+tests or coverage need work, write it as a finding in the review instead;
+Claude Code makes the change in the next round so it goes through review.
+
 Project context: docs/PLAN.md (spec), docs/AUDIT.md (known issues in the
 first draft), docs/ROADMAP.md (feature order and status), CLAUDE.md (red
 lines and commands).

@@ -1,7 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any
 
+from trading_bot.execution.flatten import close_all
 from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
 
 
@@ -137,16 +139,19 @@ class PaperBroker:
         else:
             position.trailing_stop = min(position.trailing_stop or stop, stop)
 
-    def flatten_all(self, next_bar_opens: dict[str, float]) -> list[dict[str, Any]]:
-        fills = []
-        for symbol, position in list(self.positions_by_symbol.items()):
-            side = "sell" if position.quantity > 0 else "cover"
-            fills.append(
-                self.submit_market_order(
-                    symbol, side, abs(position.quantity), next_bar_opens[symbol]
-                )
-            )
-        return fills
+    def flatten_all(
+        self,
+        next_bar_opens: dict[str, float],
+        *,
+        alert: Callable[[str], None] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Close every position; raises FlattenError only after trying all."""
+
+        def close(symbol: str, side: str, quantity: float) -> dict[str, Any]:
+            return self.submit_market_order(symbol, side, quantity, next_bar_opens[symbol])
+
+        quantities = {symbol: pos.quantity for symbol, pos in self.positions_by_symbol.items()}
+        return close_all(quantities, close, alert=alert)
 
     def unrealized_pnl(self) -> float:
         return sum(

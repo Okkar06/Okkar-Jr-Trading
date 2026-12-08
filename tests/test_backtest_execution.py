@@ -5,6 +5,7 @@ import pytest
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.execution.engine import TradeExecutor
+from trading_bot.execution.flatten import FlattenError
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeModel
@@ -110,7 +111,8 @@ def test_executor_flattens_and_alerts_after_failed_close():
     broker.submit_market_order("AAPL", "buy", 1, 10)
     alerts = []
     executor = TradeExecutor(broker, RiskEngine(), FeeModel(), alert=alerts.append)
-    with pytest.raises(KeyError):
+    # FlattenError (ROADMAP 0.5) replaces the raw KeyError; approved by the human.
+    with pytest.raises(FlattenError):
         executor.flatten(datetime(2024, 1, 3, 15, 50, tzinfo=ET), {})
     assert broker.positions()["AAPL"] == 1
     assert alerts and "after 3 attempts" in alerts[0]
