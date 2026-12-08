@@ -20,6 +20,9 @@ class Settings(BaseModel):
     fractional_min_order_value: float = Field(default=1.0, ge=0)
     fractional_order_types: list[str] = ["market"]
     flatten_time: str = "15:50"
+    # On early-close days, flatten this many minutes before the bell instead.
+    # Wired into the trading loop with the rest of these settings (ROADMAP 2-3).
+    flatten_minutes_before_close: int = Field(default=10, ge=1, le=120)
     no_entry_minutes_after_open: int = Field(default=5, ge=0)
     no_entry_minutes_before_close: int = Field(default=30, ge=0)
     max_trades_per_day: int = Field(default=3, ge=1)

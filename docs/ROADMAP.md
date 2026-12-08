@@ -25,7 +25,7 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 |---|---|---|---|
 | 0.1 | Baseline checks green | done | `ruff check`, `ruff format --check` and `mypy trading_bot` (with the new strict overrides) pass. Formatting and typing changes only; no behavior change; the test suite is unchanged and passes. |
 | 0.2 | Untrack graphify-out | in review | `git rm -r --cached graphify-out`; nothing under graphify-out/ is tracked. |
-| 0.3 | SAFETY: calendar hotfix | todo | Regression tests for 2024-11-29 (13:00 close), 2021-12-31 (open), and a Friday the 22nd in November (normal close). Flatten happens a configured number of minutes before an early close. |
+| 0.3 | SAFETY: calendar hotfix | in review | Regression tests for 2024-11-29 (13:00 close), 2021-12-31 (open), and a Friday the 22nd in November (normal close). Flatten happens a configured number of minutes before an early close. |
 | 0.4 | SAFETY: risk inputs fail closed | todo | `data_age_seconds` and `halted` are required arguments in `RiskEngine.assess_entry` and `TradeExecutor.enter`; tests show that omitting them cannot approve an order. |
 | 0.5 | SAFETY: flatten every symbol | todo | A failure on one symbol does not stop the others from being flattened; alert lists every failure; test with two positions where one fails. |
 | 0.6 | SAFETY: broker close-side validation | todo | `sell` only closes longs, `cover` only closes shorts; tests for both mismatches. |
