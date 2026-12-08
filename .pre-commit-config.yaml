@@ -22,3 +22,5 @@ repos:
       - id: trailing-whitespace
       - id: check-yaml
       - id: detect-private-key
+      - id: mixed-line-ending
+        args: [--fix=lf]
