@@ -29,3 +29,9 @@ symbols:
   - AMD
   - SPY
   - QQQ
+
+# Symbols the human has confirmed are fractional-eligible on Tiger (the
+# "Fractional" tag in the Tiger app). Live trading uses fractional shares ONLY
+# for these; paper and backtests treat every symbol above as eligible
+# (human decision 2026-12-08). Empty = live trades whole shares only.
+fractional_live_symbols: []

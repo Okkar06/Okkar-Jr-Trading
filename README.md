@@ -40,6 +40,8 @@ The two supplied strategies are **unproven examples only**. Never treat research
 
 ## Paper and live modes
 
+Position sizing (`trading_bot/sizing.py`) is shared by backtests and paper trading. It never exceeds the risk budget (1% of equity at the stop), the per-position cap (50% of equity) or the cash on hand including the buy fee, and it rounds quantities down to Tiger's 0.00001-share step. Within those limits it picks the size with the best expected profit after fees, so for an expensive stock it may buy 0.99999 shares (fractional fee capped at USD 1 per side) instead of 1.2 shares. Paper and backtests treat every watchlist symbol as fractional-eligible; live trading uses fractional shares only for symbols listed in `fractional_live_symbols` in `universe.yaml` (empty until you confirm them from the Tiger app's "Fractional" tag).
+
 The `PaperBroker` is a deterministic next-bar-open simulator with configured slippage, fees, fractional/whole-share handling, cash, positions, and realized/unrealized P&L. Real-time feed integration and scheduling are not configured in this first draft, so `paper` mode stops rather than pretending to trade. No live order path is enabled.
 
 Live mode requires both `LIVE_TRADING=true` in `.env` and `--confirm-live`; even with both, Tiger execution refuses to start until its SDK calls and account safeguards are verified. Shorts remain disabled by default in both modes. Live shorts additionally require a margin account, equity at least the configured minimum, and a passed dedicated shorts paper stage; see the short-selling guard in the risk engine.

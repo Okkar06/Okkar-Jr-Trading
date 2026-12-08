@@ -4,8 +4,9 @@ import math
 from dataclasses import asdict, dataclass
 from datetime import time
 
-from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule, size_position
+from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.market import ET, entry_time_allowed, flatten_due
+from trading_bot.sizing import size_order, step_for_precision
 from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
 
 
@@ -66,7 +67,9 @@ def run_backtest(
     fees: FeeSchedule = ZERO_FEE_MODEL,
     risk_fraction: float = 0.01,
     fractional: bool = True,
-    fractional_precision: int = 3,
+    fractional_precision: int = 5,
+    max_position_fraction: float = 0.5,
+    min_order_value: float = 1.0,
     slippage_bps: float = 5.0,
     flatten_at: time = time(15, 50),
 ) -> BacktestReport:
@@ -96,18 +99,24 @@ def run_backtest(
         risk = _distance(spec.exit.stop_loss, entry, entry * 0.01, atr)
         stop = entry - risk
         target_distance = _distance(spec.exit.take_profit, entry, risk, atr)
-        quantity = size_position(cash, entry, stop, risk_fraction, fractional, fractional_precision)
+        # Same sizer as paper: risk budget, per-position cap and cash (incl. the
+        # buy fee) are hard limits; the fee-aware choice picks the best size.
+        quantity = size_order(
+            equity=cash,
+            cash=cash,
+            entry_price=entry,
+            stop_price=stop,
+            risk_fraction=risk_fraction,
+            max_position_fraction=max_position_fraction,
+            fees=fees,
+            fractional_allowed=fractional,
+            target_price=entry + target_distance,
+            step=step_for_precision(fractional_precision),
+            min_order_value=min_order_value,
+        ).quantity
         if quantity <= 0 or not fees.profitable_after_fees(
             target_distance, quantity, entry_price=entry
         ):
-            skipped += 1
-            i += 1
-            continue
-        if quantity * entry > cash:
-            quantity = cash / entry
-            if not fractional:
-                quantity = float(int(quantity))
-        if quantity <= 0:
             skipped += 1
             i += 1
             continue

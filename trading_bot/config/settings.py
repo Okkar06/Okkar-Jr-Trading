@@ -16,7 +16,8 @@ class Settings(BaseModel):
     live_trading: bool = False
     allow_shorts: bool = False
     fractional_shares: bool = True
-    fractional_precision: int = Field(default=3, ge=0, le=8)
+    # Tiger fractional step 0.00001 share (confirmed 2026-12-08).
+    fractional_precision: int = Field(default=5, ge=0, le=8)
     fractional_min_order_value: float = Field(default=1.0, ge=0)
     fractional_order_types: list[str] = ["market"]
     flatten_time: str = "15:50"

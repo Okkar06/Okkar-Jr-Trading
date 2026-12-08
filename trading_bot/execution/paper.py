@@ -6,6 +6,10 @@ from typing import Any
 from trading_bot.execution.flatten import close_all
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 
+# Quantities closer than this are treated as equal (float rounding dust; the
+# broker's quantity step is 0.00001, far larger).
+QUANTITY_EPSILON = 1e-9
+
 
 @dataclass
 class Position:
@@ -80,8 +84,17 @@ class PaperBroker:
         position = self.positions_by_symbol.get(symbol)
         if side in {"buy", "short"} and position is not None:
             raise ValueError("Adding to existing positions is not supported")
-        if side in {"sell", "cover"} and (position is None or quantity > abs(position.quantity)):
+        if side in {"sell", "cover"} and (
+            position is None or quantity > abs(position.quantity) + QUANTITY_EPSILON
+        ):
             raise ValueError("Close order exceeds the existing position")
+        # A close within rounding dust of the whole position closes all of it.
+        if (
+            side in {"sell", "cover"}
+            and position is not None
+            and abs(abs(position.quantity) - quantity) <= QUANTITY_EPSILON
+        ):
+            quantity = abs(position.quantity)
         # The close side must match the position's direction; a mismatch would
         # move cash the wrong way (ROADMAP 0.6). Checked before any state change.
         if side == "sell" and position is not None and position.quantity < 0:
@@ -117,7 +130,7 @@ class PaperBroker:
             self.realized_pnl += pnl
             self.daily_pnl += pnl
             remaining = abs(position.quantity) - quantity
-            if remaining == 0:
+            if remaining <= QUANTITY_EPSILON:
                 self.closed_trades += 1
                 del self.positions_by_symbol[symbol]
             else:

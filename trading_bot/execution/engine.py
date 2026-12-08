@@ -6,10 +6,12 @@ from typing import Any
 
 from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
-from trading_bot.fees import FeeSchedule, size_position
+from trading_bot.fees import FeeSchedule
 from trading_bot.logging_setup import DecisionLogger
 from trading_bot.market import flatten_due
 from trading_bot.risk.engine import RiskEngine
+from trading_bot.sizing import apply_size_factor, size_order, step_for_precision
+from trading_bot.universe import fractional_allowed
 
 
 class TradeExecutor:
@@ -23,11 +25,12 @@ class TradeExecutor:
         *,
         max_trades_per_day: int = 3,
         fractional: bool = True,
-        precision: int = 3,
+        precision: int = 5,
         fractional_min_order_value: float = 1.0,
         jumpy_size_factor: float = 0.5,
         alert: Callable[[str], None] | None = None,
         decision_logger: DecisionLogger | None = None,
+        fractional_live_symbols: frozenset[str] | None = None,
     ) -> None:
         self.broker = broker
         self.risk = risk
@@ -35,6 +38,9 @@ class TradeExecutor:
         self.max_trades_per_day = max_trades_per_day
         self.fractional = fractional and broker.fractional_shares
         self.precision = precision
+        self.step = step_for_precision(precision)
+        # None = read universe.yaml at use time; live is fail-closed either way.
+        self.fractional_live_symbols = fractional_live_symbols
         self.fractional_min_order_value = fractional_min_order_value
         self.jumpy_size_factor = jumpy_size_factor
         self.alert = alert or (lambda message: None)
@@ -72,16 +78,35 @@ class TradeExecutor:
         if self.trades_today >= self.max_trades_per_day:
             self._reject(symbol, "maximum trades per day reached", {})
             return None
-        quantity = size_position(
-            self.broker.equity(),
-            entry_price,
-            stop_price,
-            self.risk.limits.risk_per_trade_pct,
-            self.fractional,
-            self.precision,
+        fractional = fractional_allowed(
+            symbol,
+            live_mode=live_mode,
+            enabled=self.fractional,
+            live_symbols=self.fractional_live_symbols,
         )
-        quantity = self.risk.apply_regime_sizing(quantity, regime, self.jumpy_size_factor)
-        if self.fractional and quantity * entry_price < self.fractional_min_order_value:
+        sizing = size_order(
+            equity=self.broker.equity(),
+            cash=self.broker.cash,
+            entry_price=entry_price,
+            stop_price=stop_price,
+            risk_fraction=self.risk.limits.risk_per_trade_pct,
+            max_position_fraction=self.risk.limits.max_stock_exposure_pct,
+            fees=self.fees,
+            fractional_allowed=fractional,
+            target_price=take_profit,
+            step=self.step,
+            min_order_value=self.fractional_min_order_value,
+        )
+        if sizing.quantity <= 0:
+            self._reject(
+                symbol,
+                f"position size is zero ({sizing.reason})",
+                {"price": entry_price, "stop": stop_price},
+            )
+            return None
+        factor = self.risk.apply_regime_sizing(1.0, regime, self.jumpy_size_factor)
+        quantity = apply_size_factor(sizing.quantity, factor, self.step, whole_only=not fractional)
+        if fractional and quantity * entry_price < self.fractional_min_order_value:
             self._reject(
                 symbol,
                 "fractional order is below configured minimum value",
