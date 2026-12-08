@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 from pathlib import Path
 from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# Strategy names become file names (specs/<name>.yaml), so only a safe slug is
+# allowed: lowercase letters, digits and hyphens, starting with a letter or digit.
+STRATEGY_NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,63}$"
+STRATEGY_NAME_RE = re.compile(STRATEGY_NAME_PATTERN)
 
 INDICATOR_TYPES = {
     "SMA",
@@ -86,7 +94,7 @@ class Exit(StrictModel):
 
 
 class StrategySpec(StrictModel):
-    name: str
+    name: str = Field(pattern=STRATEGY_NAME_PATTERN)
     version: str
     description: str
     source: Source
@@ -115,6 +123,13 @@ class StrategySpec(StrictModel):
             if regime not in {"CALM_TREND", "SIDEWAYS", "JUMPY"}:
                 raise ValueError(f"Unsupported regime: {regime}")
         return self
+
+
+def spec_fingerprint(spec: StrategySpec) -> str:
+    """SHA-256 of the validated spec. Comments and formatting do not change it;
+    any change to the rules does. Approvals are tied to this value."""
+    canonical = json.dumps(spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def load_spec(path: str | Path, universe: set[str], allow_shorts: bool = False) -> StrategySpec:

@@ -2,7 +2,7 @@
 
 1. Use Vibe-Trading only for research or read-only/paper work. Never enable live trading there on the Tiger account used by this bot.
 2. Treat its trades and reported performance as untrusted. Its commissions, daily bars, fill assumptions, and survivorship/look-ahead handling may differ.
-3. Translate a simple rule into `strategies/specs/<name>.yaml`. Choose an existing indicator type, give it a unique `id`, and refer to that id in `entry` conditions. Use `universe: default` or symbols already in `config/universe.yaml`.
+3. Translate a simple rule into `strategies/specs/<name>.yaml`. The `name` must be lowercase letters, digits and hyphens (for example `vwap-cross`), up to 64 characters. To change an approved strategy's rules, bump its `version`; changing them under the same version removes the approval. Choose an existing indicator type, give it a unique `id`, and refer to that id in `entry` conditions. Use `universe: default` or symbols already in `config/universe.yaml`.
 4. Include source metadata, timeframe, allowed regimes, explicit stop-loss and take-profit rules, and `side: long`. Do not put external results into executable conditions.
 5. Example translation: “enter when the close crosses above a 5-minute VWAP, stop at 1 ATR and target 2R” becomes:
 

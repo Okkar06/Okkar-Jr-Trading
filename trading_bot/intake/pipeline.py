@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import shutil
 from pathlib import Path
 
@@ -8,11 +9,46 @@ import yaml
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import ROOT, load_yaml
 from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
-from trading_bot.strategies.spec_engine import load_spec
+from trading_bot.strategies.spec_engine import STRATEGY_NAME_RE, load_spec, spec_fingerprint
 
 REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
 UNIVERSE_FILE = ROOT / "trading_bot/config/universe.yaml"
 SPECS_DIR = ROOT / "trading_bot/strategies/specs"
+
+_log = logging.getLogger("trading_bot.intake")
+
+
+def _spec_path(name: object) -> Path:
+    """Path of a stored spec. Rejects any name that is not a safe slug or that
+    would resolve outside SPECS_DIR (path traversal)."""
+    if not isinstance(name, str) or not STRATEGY_NAME_RE.fullmatch(name):
+        raise ValueError(
+            f"Invalid strategy name {name!r}: use lowercase letters, digits and hyphens"
+        )
+    path = SPECS_DIR / f"{name}.yaml"
+    if path.resolve().parent != SPECS_DIR.resolve():
+        raise ValueError(f"Invalid strategy name {name!r}: escapes the specs directory")
+    return path
+
+
+def _approved_content_matches(name: object, entry: dict, universe: set[str]) -> bool:
+    """True only if the spec file on disk still has the fingerprint that was
+    approved. Missing fingerprint, missing or unparseable file: not eligible."""
+    expected = entry.get("content_sha256")
+    if not expected:
+        _log.warning("Strategy %r has no content fingerprint; not eligible", name)
+        return False
+    try:
+        spec = load_spec(_spec_path(name), universe)
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+        _log.warning(
+            "Strategy %r spec cannot be loaded (%s); not eligible", name, type(error).__name__
+        )
+        return False
+    if spec_fingerprint(spec) != expected:
+        _log.warning("Strategy %r spec changed since approval; not eligible", name)
+        return False
+    return True
 
 
 def _read_registry() -> dict:
@@ -28,9 +64,11 @@ def _write_registry(registry: dict) -> None:
 def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
     universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
     spec = load_spec(path, universe, allow_shorts)
-    target = SPECS_DIR / f"{spec.name}.yaml"
+    target = _spec_path(spec.name)
+    fingerprint = spec_fingerprint(spec)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(path, target)
+    if not (target.exists() and Path(path).resolve() == target.resolve()):
+        shutil.copyfile(path, target)
     registry = _read_registry()
     existing = registry["strategies"].get(spec.name)
     if existing is None or existing.get("version") != spec.version:
@@ -39,7 +77,16 @@ def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
             "status": "CANDIDATE",
             "holdout_uses": [],
             "reason": "Imported; validation required.",
+            "content_sha256": fingerprint,
         }
+    elif existing.get("content_sha256") != fingerprint:
+        # Same version, different rules: the approval no longer applies. The
+        # holdout record is kept, so re-validation needs a version bump.
+        existing.update(
+            status="CANDIDATE",
+            reason="Spec content changed without a version bump; bump the version to re-validate.",
+            content_sha256=fingerprint,
+        )
     _write_registry(registry)
     return registry["strategies"][spec.name]
 
@@ -51,13 +98,17 @@ def validate_strategy(
     fees: FeeModel = ZERO_FEE_MODEL,
     starting_equity: float = 100.0,
 ) -> dict:
+    spec_path = _spec_path(name)
     universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
-    spec_path = SPECS_DIR / f"{name}.yaml"
     spec = load_spec(spec_path, universe)
+    fingerprint = spec_fingerprint(spec)
     registry = _read_registry()
     item = registry["strategies"].get(name)
     if item is None or item["version"] != spec.version:
         item = {"version": spec.version, "status": "CANDIDATE", "holdout_uses": []}
+    elif item.get("content_sha256") != fingerprint:
+        item = {**item, "status": "CANDIDATE"}
+    item["content_sha256"] = fingerprint
     if any(entry["version"] == spec.version for entry in item.get("holdout_uses", [])):
         raise ValueError("The locked holdout has already been used for this strategy version")
     trading_dates = sorted({bar["timestamp"].date() for bar in bars})
@@ -163,8 +214,10 @@ def validate_strategy(
 def eligible_strategies(mode: str) -> list[str]:
     threshold = {"paper": {"PAPER_APPROVED", "LIVE_APPROVED"}, "live": {"LIVE_APPROVED"}}
     registry = _read_registry()
+    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
     return [
         name
         for name, entry in registry["strategies"].items()
         if entry.get("status") in threshold[mode]
+        and _approved_content_matches(name, entry, universe)
     ]
