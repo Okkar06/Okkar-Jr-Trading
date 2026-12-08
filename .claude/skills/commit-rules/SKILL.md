@@ -1,13 +1,17 @@
 ---
 name: commit-rules
-description: Use when writing suggested commits in a handoff (Claude Code) and when committing (GitHub Copilot). Defines commit format, what may never be committed, and branch rules.
+description: Use whenever committing or pushing. Defines who commits, commit format, what may never be committed, and branch rules.
 ---
 
 # Commit rules
 
-## Who commits
-- Claude Code NEVER commits or pushes. It writes suggested commits in the
-  handoff. GitHub Copilot commits after reviewing and re-running all checks.
+## Who commits (since ROADMAP 0.8)
+- Claude Code commits and pushes its own feature branches, only after every
+  check in testing-rules passes and the handoff file is written.
+- Claude Code never commits or pushes to main, never merges, never
+  force-pushes, never rebases published branches, never uses --no-verify.
+- The human merges each PR on GitHub once CI (`checks` and `secrets`) is green.
+- SAFETY items still need the human's approval of the plan before coding.
 
 ## Format: Conventional Commits
 - `type(scope): summary`
