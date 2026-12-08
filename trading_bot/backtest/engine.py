@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, dataclass
+from datetime import time
+
+from trading_bot.fees import FeeModel, size_position
+from trading_bot.market import ET, entry_time_allowed, flatten_due
+from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
+
+
+@dataclass
+class BacktestReport:
+    initial_equity: float
+    final_equity: float
+    net_return_pct: float
+    sharpe: float
+    max_drawdown_pct: float
+    win_rate_pct: float
+    profit_factor: float | None
+    average_win: float
+    average_loss: float
+    trades: int
+    total_fees: float
+    fee_skipped_pct: float
+    buy_and_hold_return_pct: float
+    trades_detail: list[dict]
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def _atr(spec: StrategySpec, bars: list[dict]) -> float:
+    indicator = next((item for item in spec.indicators if item.type == "ATR"), None)
+    if indicator is not None:
+        value = _indicator_value(indicator, bars, len(bars) - 1)
+        if value is not None:
+            return value
+    period = 14
+    recent = bars[-period:]
+    ranges = []
+    for index, bar in enumerate(recent):
+        previous = recent[index - 1]["close"] if index else bar["close"]
+        ranges.append(max(bar["high"] - bar["low"], abs(bar["high"] - previous), abs(bar["low"] - previous)))
+    return sum(ranges) / len(ranges) if ranges else 0
+
+
+def _distance(exit_config, entry: float, risk: float, atr: float) -> float:
+    kind, value = exit_config.type, float(exit_config.value)
+    if kind == "percent":
+        return entry * value
+    if kind == "atr":
+        return atr * value
+    if kind == "r_multiple":
+        return risk * value
+    raise ValueError(f"Unknown exit type: {kind}")
+
+
+def run_backtest(
+    spec: StrategySpec,
+    bars: list[dict],
+    *,
+    starting_equity: float = 100.0,
+    fees: FeeModel = FeeModel(),
+    risk_fraction: float = 0.01,
+    fractional: bool = True,
+    fractional_precision: int = 3,
+    slippage_bps: float = 5.0,
+    flatten_at: time = time(15, 50),
+) -> BacktestReport:
+    """Run a conservative, single-symbol next-bar-open intraday backtest."""
+    bars = sorted(bars, key=lambda bar: bar["timestamp"])
+    if any(
+        bar["timestamp"].tzinfo is None or bar["timestamp"].utcoffset() is None
+        for bar in bars
+    ):
+        raise ValueError("Backtest timestamps must be timezone-aware")
+    cash, equity_peak = starting_equity, starting_equity
+    equity_curve = [starting_equity]
+    trades: list[dict] = []
+    skipped = 0
+    i = 0
+    while i < len(bars) - 1:
+        if not signal(spec, bars[: i + 1]):
+            i += 1
+            continue
+        entry_bar = bars[i + 1]
+        entry_time = entry_bar["timestamp"].astimezone(ET)
+        if not (entry_time.date() == bars[i]["timestamp"].astimezone(ET).date()):
+            i += 1
+            continue
+        if not entry_time_allowed(entry_time):
+            i += 1
+            continue
+        entry = entry_bar["open"] * (1 + slippage_bps / 10_000)
+        atr = _atr(spec, bars[: i + 1])
+        risk = _distance(spec.exit.stop_loss, entry, entry * 0.01, atr)
+        stop = entry - risk
+        target_distance = _distance(spec.exit.take_profit, entry, risk, atr)
+        quantity = size_position(
+            cash, entry, stop, risk_fraction, fractional, fractional_precision
+        )
+        if quantity <= 0 or not fees.profitable_after_fees(target_distance, quantity):
+            skipped += 1
+            i += 1
+            continue
+        if quantity * entry > cash:
+            quantity = cash / entry
+            if not fractional:
+                quantity = float(int(quantity))
+        if quantity <= 0:
+            skipped += 1
+            i += 1
+            continue
+        entry_fee = fees.order_fee(quantity)
+        cash -= entry * quantity + entry_fee
+        take_profit = entry + target_distance
+        stop_price = stop
+        trailing_distance = (
+            _distance(spec.exit.trailing_stop, entry, risk, atr) if spec.exit.trailing_stop else None
+        )
+        best_high = entry
+        exit_price = None
+        exit_index = i + 1
+        for j in range(i + 1, len(bars)):
+            bar = bars[j]
+            local = bar["timestamp"].astimezone(ET)
+            if local.date() != entry_time.date():
+                exit_price, exit_index = bars[j - 1]["close"], j - 1
+                break
+            best_high = max(best_high, bar["high"])
+            if trailing_distance is not None:
+                stop_price = max(stop_price, best_high - trailing_distance)
+            if bar["low"] <= stop_price:
+                exit_price, exit_index = stop_price * (1 - slippage_bps / 10_000), j
+                break
+            if bar["high"] >= take_profit:
+                exit_price, exit_index = take_profit * (1 - slippage_bps / 10_000), j
+                break
+            if flatten_due(local, flatten_at):
+                exit_price, exit_index = bar["close"] * (1 - slippage_bps / 10_000), j
+                break
+        if exit_price is None:
+            final = bars[-1]
+            exit_price, exit_index = final["close"] * (1 - slippage_bps / 10_000), len(bars) - 1
+        exit_fee = fees.order_fee(quantity)
+        pnl = (exit_price - entry) * quantity - entry_fee - exit_fee
+        cash += exit_price * quantity - exit_fee
+        trades.append(
+            {
+                "entry_time": entry_bar["timestamp"].isoformat(),
+                "exit_time": bars[exit_index]["timestamp"].isoformat(),
+                "entry_price": entry,
+                "exit_price": exit_price,
+                "quantity": quantity,
+                "net_pnl": pnl,
+                "fees": entry_fee + exit_fee,
+            }
+        )
+        equity_peak = max(equity_peak, cash)
+        equity_curve.append(cash)
+        i = max(i + 1, exit_index + 1)
+
+    returns = [
+        trades[index]["net_pnl"] / max(starting_equity + sum(t["net_pnl"] for t in trades[:index]), 1e-12)
+        for index in range(len(trades))
+    ]
+    mean_return = sum(returns) / len(returns) if returns else 0
+    variance = sum((value - mean_return) ** 2 for value in returns) / max(len(returns) - 1, 1)
+    sharpe = mean_return / math.sqrt(variance) * math.sqrt(len(returns)) if variance else 0.0
+    peak, max_drawdown = starting_equity, 0.0
+    for value in equity_curve:
+        peak = max(peak, value)
+        if peak:
+            max_drawdown = max(max_drawdown, (peak - value) / peak)
+    wins = [trade["net_pnl"] for trade in trades if trade["net_pnl"] > 0]
+    losses = [-trade["net_pnl"] for trade in trades if trade["net_pnl"] < 0]
+    gross_loss = sum(losses)
+    fees_total = sum(trade["fees"] for trade in trades)
+    start_price = bars[0]["close"] if bars else 0
+    hold_return = (bars[-1]["close"] / start_price - 1) * 100 if start_price and bars else 0
+    return BacktestReport(
+        initial_equity=starting_equity,
+        final_equity=cash,
+        net_return_pct=(cash / starting_equity - 1) * 100 if starting_equity else 0,
+        sharpe=sharpe,
+        max_drawdown_pct=max_drawdown * 100,
+        win_rate_pct=len(wins) / len(trades) * 100 if trades else 0,
+        profit_factor=sum(wins) / gross_loss if gross_loss else (None if wins else 0),
+        average_win=sum(wins) / len(wins) if wins else 0,
+        average_loss=-sum(losses) / len(losses) if losses else 0,
+        trades=len(trades),
+        total_fees=fees_total,
+        fee_skipped_pct=skipped / max(skipped + len(trades), 1) * 100,
+        buy_and_hold_return_pct=hold_return,
+        trades_detail=trades,
+    )

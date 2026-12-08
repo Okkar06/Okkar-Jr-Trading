@@ -1,0 +1,6 @@
+# Fill these values from the fee schedule for the user's Tiger region.
+minimum_per_order_usd: 0.00
+per_share_usd: 0.00
+regulatory_per_share_usd: 0.00
+profit_to_fee_multiple: 2.0
+slippage_bps: 5

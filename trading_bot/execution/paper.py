@@ -1,0 +1,141 @@
+from dataclasses import dataclass
+from math import isfinite
+
+from trading_bot.fees import FeeModel
+
+
+@dataclass
+class Position:
+    quantity: float
+    average_price: float
+    entry_fees: float
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    trailing_stop: float | None = None
+
+
+class PaperBroker:
+    """Deterministic simulator. Orders fill at the supplied next-bar open."""
+
+    def __init__(
+        self,
+        starting_cash: float = 100.0,
+        fee_model: FeeModel = FeeModel(),
+        slippage_bps: float = 5.0,
+        allow_shorts: bool = False,
+        fractional_shares: bool = True,
+    ):
+        if not isfinite(starting_cash) or starting_cash < 0:
+            raise ValueError("Starting cash must be finite and non-negative")
+        if not isfinite(slippage_bps) or slippage_bps < 0:
+            raise ValueError("Slippage must be finite and non-negative")
+        self.cash = starting_cash
+        self.fees = fee_model
+        self.slippage_bps = slippage_bps
+        self.allow_shorts = allow_shorts
+        self.fractional_shares = fractional_shares
+        self.positions_by_symbol: dict[str, Position] = {}
+        self.realized_pnl = 0.0
+        self.total_fees = 0.0
+        self.closed_trades = 0
+        self.daily_pnl = 0.0
+        self._last_prices: dict[str, float] = {}
+
+    def positions(self) -> dict[str, float]:
+        return {symbol: position.quantity for symbol, position in self.positions_by_symbol.items()}
+
+    def equity(self) -> float:
+        return self.cash + sum(
+            position.quantity * self._last_prices.get(symbol, position.average_price)
+            for symbol, position in self.positions_by_symbol.items()
+        )
+
+    def submit_market_order(
+        self,
+        symbol: str,
+        side: str,
+        quantity: float,
+        next_bar_open: float,
+        *,
+        stop_loss: float | None = None,
+        take_profit: float | None = None,
+    ) -> dict:
+        side = side.lower()
+        if side not in {"buy", "sell", "short", "cover"}:
+            raise ValueError(f"Unsupported order side: {side}")
+        if not isfinite(quantity) or not isfinite(next_bar_open) or quantity <= 0 or next_bar_open <= 0:
+            raise ValueError("Quantity and price must be positive")
+        if side == "short" and not self.allow_shorts:
+            raise ValueError("Short selling is disabled")
+        if not self.fractional_shares and quantity != int(quantity):
+            raise ValueError("Fractional shares are disabled")
+        position = self.positions_by_symbol.get(symbol)
+        if side in {"buy", "short"} and position is not None:
+            raise ValueError("Adding to existing positions is not supported")
+        if side in {"sell", "cover"} and (position is None or quantity > abs(position.quantity)):
+            raise ValueError("Close order exceeds the existing position")
+        buy_side = side in {"buy", "cover"}
+        fill = next_bar_open * (1 + self.slippage_bps / 10_000 * (1 if buy_side else -1))
+        fee = self.fees.order_fee(quantity)
+        if side == "buy":
+            cost = fill * quantity + fee
+            if cost > self.cash:
+                raise ValueError("Insufficient cash")
+            self.cash -= cost
+            self.positions_by_symbol[symbol] = Position(quantity, fill, fee, stop_loss, take_profit)
+        elif side == "short":
+            self.cash += fill * quantity - fee
+            self.positions_by_symbol[symbol] = Position(-quantity, fill, fee, stop_loss, take_profit)
+        else:
+            pnl_gross = (fill - position.average_price) * quantity * (1 if position.quantity > 0 else -1)
+            allocated_entry_fee = position.entry_fees * quantity / abs(position.quantity)
+            pnl = pnl_gross - allocated_entry_fee - fee
+            if side == "sell":
+                self.cash += fill * quantity - fee
+            else:
+                self.cash -= fill * quantity + fee
+            self.realized_pnl += pnl
+            self.daily_pnl += pnl
+            remaining = abs(position.quantity) - quantity
+            if remaining == 0:
+                self.closed_trades += 1
+                del self.positions_by_symbol[symbol]
+            else:
+                position.quantity = remaining * (1 if position.quantity > 0 else -1)
+                position.entry_fees -= allocated_entry_fee
+        self.total_fees += fee
+        self._last_prices[symbol] = fill
+        return {"symbol": symbol, "side": side, "quantity": quantity, "fill_price": fill, "fee": fee}
+
+    def mark(self, symbol: str, price: float) -> None:
+        if not isfinite(price) or price <= 0:
+            raise ValueError("Mark price must be finite and positive")
+        self._last_prices[symbol] = price
+
+    def set_trailing_stop(self, symbol: str, stop: float) -> None:
+        position = self.positions_by_symbol[symbol]
+        if position.quantity > 0:
+            position.trailing_stop = max(position.trailing_stop or stop, stop)
+        else:
+            position.trailing_stop = min(position.trailing_stop or stop, stop)
+
+    def flatten_all(self, next_bar_opens: dict[str, float]) -> list[dict]:
+        fills = []
+        for symbol, position in list(self.positions_by_symbol.items()):
+            side = "sell" if position.quantity > 0 else "cover"
+            try:
+                fills.append(
+                    self.submit_market_order(
+                        symbol, side, abs(position.quantity), next_bar_opens[symbol]
+                    )
+                )
+            except (KeyError, ValueError):
+                raise
+        return fills
+
+    def unrealized_pnl(self) -> float:
+        return sum(
+            (self._last_prices.get(symbol, pos.average_price) - pos.average_price)
+            * pos.quantity - pos.entry_fees
+            for symbol, pos in self.positions_by_symbol.items()
+        )

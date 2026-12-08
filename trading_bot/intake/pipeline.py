@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import yaml
+
+from trading_bot.backtest.engine import run_backtest
+from trading_bot.config.settings import ROOT, load_yaml
+from trading_bot.fees import FeeModel
+from trading_bot.strategies.spec_engine import load_spec
+
+REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
+UNIVERSE_FILE = ROOT / "trading_bot/config/universe.yaml"
+SPECS_DIR = ROOT / "trading_bot/strategies/specs"
+
+
+def _read_registry() -> dict:
+    with REGISTRY.open(encoding="utf-8") as file:
+        return yaml.safe_load(file) or {"strategies": {}}
+
+
+def _write_registry(registry: dict) -> None:
+    REGISTRY.parent.mkdir(parents=True, exist_ok=True)
+    REGISTRY.write_text(yaml.safe_dump(registry, sort_keys=False), encoding="utf-8")
+
+
+def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
+    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
+    spec = load_spec(path, universe, allow_shorts)
+    target = SPECS_DIR / f"{spec.name}.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(path, target)
+    registry = _read_registry()
+    existing = registry["strategies"].get(spec.name)
+    if existing is None or existing.get("version") != spec.version:
+        registry["strategies"][spec.name] = {
+            "version": spec.version,
+            "status": "CANDIDATE",
+            "holdout_uses": [],
+            "reason": "Imported; validation required.",
+        }
+    _write_registry(registry)
+    return registry["strategies"][spec.name]
+
+
+def validate_strategy(
+    name: str,
+    bars: list[dict],
+    *,
+    fees: FeeModel = FeeModel(),
+    starting_equity: float = 100.0,
+) -> dict:
+    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
+    spec_path = SPECS_DIR / f"{name}.yaml"
+    spec = load_spec(spec_path, universe)
+    registry = _read_registry()
+    item = registry["strategies"].get(name)
+    if item is None or item["version"] != spec.version:
+        item = {"version": spec.version, "status": "CANDIDATE", "holdout_uses": []}
+    if any(entry["version"] == spec.version for entry in item.get("holdout_uses", [])):
+        raise ValueError("The locked holdout has already been used for this strategy version")
+    trading_dates = sorted({bar["timestamp"].date() for bar in bars})
+    reasons = []
+    if len(trading_dates) < 5:
+        raise ValueError("At least five distinct trading dates are required for an isolated holdout")
+    split = max(1, int(len(trading_dates) * 0.8))
+    train_dates, holdout_dates = set(trading_dates[:split]), set(trading_dates[split:])
+    train_bars = [bar for bar in bars if bar["timestamp"].date() in train_dates]
+    holdout_bars = [bar for bar in bars if bar["timestamp"].date() in holdout_dates]
+    report = run_backtest(spec, train_bars, starting_equity=starting_equity, fees=fees)
+    holdout_report = run_backtest(spec, holdout_bars, starting_equity=starting_equity, fees=fees)
+    if report.trades < 50:
+        reasons.append("fewer than 50 trades")
+    if report.net_return_pct <= 0:
+        reasons.append("net return after fees is not positive")
+    if report.fee_skipped_pct > 50:
+        reasons.append("most trades were skipped for fees")
+    if report.net_return_pct > 0 and holdout_report.net_return_pct <= 0:
+        reasons.append("results collapse out-of-sample on the locked holdout")
+
+    train_date_list = sorted(train_dates)
+    fold_size = max(1, len(train_date_list) // 3)
+    walk_forward = []
+    for offset in range(0, len(train_date_list), fold_size):
+        fold_dates = set(train_date_list[offset : offset + fold_size])
+        fold_bars = [bar for bar in train_bars if bar["timestamp"].date() in fold_dates]
+        if fold_bars:
+            fold_report = run_backtest(spec, fold_bars, starting_equity=starting_equity, fees=fees)
+            walk_forward.append(
+                {"dates": len(fold_dates), "net_return_pct": fold_report.net_return_pct,
+                 "trades": fold_report.trades}
+            )
+
+    robustness = []
+    for indicator_id, parameters in (spec.params_ranges or {}).items():
+        if not isinstance(parameters, dict):
+            continue
+        for parameter, values in parameters.items():
+            if isinstance(values, dict) and {"min", "max", "step"} <= values.keys():
+                step = values["step"]
+                if step <= 0 or values["max"] < values["min"]:
+                    raise ValueError(f"Invalid parameter range for {indicator_id}.{parameter}")
+                values = [values["min"] + step * index for index in range(
+                    int((values["max"] - values["min"]) / step) + 1
+                )]
+            if not isinstance(values, list):
+                continue
+            for value in values:
+                variant = spec.model_copy(deep=True)
+                matched = False
+                for indicator in variant.indicators:
+                    if indicator.id == indicator_id:
+                        indicator.params[parameter] = value
+                        matched = True
+                        break
+                if matched:
+                    variant_report = run_backtest(
+                        variant, train_bars, starting_equity=starting_equity, fees=fees
+                    )
+                    robustness.append(
+                        {"indicator": indicator_id, "parameter": parameter, "value": value,
+                         "net_return_pct": variant_report.net_return_pct}
+                    )
+    if len(robustness) >= 2 and sum(item["net_return_pct"] > 0 for item in robustness) < len(robustness) / 2:
+        reasons.append("profit appears only in a narrow parameter range")
+    status = "REJECTED" if reasons else "BACKTEST_PASS"
+    item.update(status=status, reason="; ".join(reasons) if reasons else "Validation criteria passed.")
+    item.setdefault("holdout_uses", []).append(
+        {"version": spec.version, "period_start": str(min(holdout_dates)),
+         "period_end": str(max(holdout_dates))}
+    )
+    registry["strategies"][name] = item
+    _write_registry(registry)
+    return {
+        "status": status,
+        "reasons": reasons,
+        "report": report.to_dict(),
+        "walk_forward": walk_forward,
+        "parameter_robustness": robustness,
+        "locked_holdout": holdout_report.to_dict(),
+    }
+
+
+def eligible_strategies(mode: str) -> list[str]:
+    threshold = {"paper": {"PAPER_APPROVED", "LIVE_APPROVED"}, "live": {"LIVE_APPROVED"}}
+    registry = _read_registry()
+    return [
+        name
+        for name, entry in registry["strategies"].items()
+        if entry.get("status") in threshold[mode]
+    ]

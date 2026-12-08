@@ -1,0 +1,125 @@
+from dataclasses import dataclass
+from datetime import datetime
+from math import isfinite
+
+from trading_bot.market import entry_time_allowed, market_is_open
+
+
+@dataclass(frozen=True)
+class RiskLimits:
+    risk_per_trade_pct: float = 0.01
+    daily_loss_limit_pct: float = 0.03
+    max_drawdown_pct: float = 0.15
+    max_open_positions: int = 2
+    max_stock_exposure_pct: float = 0.50
+    short_margin_minimum: float = 2000.0
+
+    def __post_init__(self):
+        fractions = (
+            self.risk_per_trade_pct,
+            self.daily_loss_limit_pct,
+            self.max_drawdown_pct,
+            self.max_stock_exposure_pct,
+        )
+        if not all(isfinite(value) and 0 < value <= 1 for value in fractions):
+            raise ValueError("Risk percentages must be finite and between 0 and 1")
+        if self.max_open_positions < 1 or self.short_margin_minimum < 0:
+            raise ValueError("Risk limits must be positive")
+
+
+class RiskEngine:
+    def __init__(self, limits: RiskLimits = RiskLimits(), allow_shorts: bool = False):
+        self.limits = limits
+        self.allow_shorts = allow_shorts
+        self.kill_switch = False
+
+    def assess_entry(
+        self,
+        *,
+        symbol: str,
+        side: str,
+        quantity: float,
+        price: float,
+        equity: float,
+        daily_pnl: float,
+        open_positions: dict[str, float],
+        when: datetime,
+        data_age_seconds: float = 0.0,
+        data_stale_seconds: float = 60.0,
+        halted: bool = False,
+        fees_ok: bool = True,
+        shorts_ready: bool = False,
+        live_mode: bool = False,
+        margin_account: bool = False,
+        shorts_paper_stage_passed: bool = False,
+        margin_minimum: float | None = None,
+        regime: str | None = None,
+        shortable: bool = False,
+        earnings_clear: bool = False,
+    ) -> tuple[bool, str]:
+        if self.kill_switch:
+            return False, "kill switch active"
+        if regime == "CRASH":
+            return False, "CRASH regime blocks new entries"
+        finite_inputs = (quantity, price, equity, daily_pnl, data_age_seconds, data_stale_seconds)
+        if not all(isfinite(value) for value in finite_inputs):
+            return False, "non-finite risk input"
+        if data_age_seconds < 0 or data_stale_seconds < 0:
+            return False, "invalid market data age"
+        if any(not isfinite(value) or value < 0 for value in open_positions.values()):
+            return False, "invalid position exposure"
+        if data_age_seconds > data_stale_seconds:
+            return False, "market data is stale"
+        if halted:
+            return False, "symbol is halted"
+        try:
+            if not market_is_open(when):
+                return False, "market is closed"
+            if not entry_time_allowed(when):
+                return False, "entry blocked by intraday time window"
+        except (TypeError, ValueError):
+            return False, "invalid market timestamp"
+        if daily_pnl <= -equity * self.limits.daily_loss_limit_pct:
+            return False, "daily loss limit reached"
+        if quantity <= 0 or price <= 0 or equity <= 0:
+            return False, "invalid order size or price"
+        if symbol not in open_positions and len(open_positions) >= self.limits.max_open_positions:
+            return False, "maximum open positions reached"
+        exposure = open_positions.get(symbol, 0.0) + quantity * price
+        if exposure > equity * self.limits.max_stock_exposure_pct:
+            return False, "maximum stock exposure exceeded"
+        if side.lower() == "short" and not (self.allow_shorts and shorts_ready):
+            return False, "short selling is disabled or not approved"
+        if side.lower() == "short" and not shortable:
+            return False, "broker has not confirmed the symbol is shortable"
+        if side.lower() == "short" and not earnings_clear:
+            return False, "earnings restriction has not been cleared"
+        if side.lower() == "short" and live_mode:
+            minimum = margin_minimum if margin_minimum is not None else self.limits.short_margin_minimum
+            if equity < minimum:
+                return False, "live shorts require minimum margin equity"
+            if not margin_account:
+                return False, "live shorts require a margin account"
+            if not shorts_paper_stage_passed:
+                return False, "live shorts paper stage has not passed"
+        if side.lower() not in {"long", "short"}:
+            return False, "unsupported order side"
+        if not fees_ok:
+            return False, "fees too high"
+        return True, "approved"
+
+    @staticmethod
+    def apply_regime_sizing(quantity: float, regime: str | None, jumpy_factor: float = 0.5) -> float:
+        if regime == "CRASH":
+            return 0.0
+        if regime == "JUMPY":
+            return quantity * jumpy_factor
+        return quantity
+
+    def update_drawdown(self, equity: float, peak_equity: float) -> bool:
+        if peak_equity > 0 and equity <= peak_equity * (1 - self.limits.max_drawdown_pct):
+            self.kill_switch = True
+        return self.kill_switch
+
+    def reset_kill_switch(self) -> None:
+        self.kill_switch = False
