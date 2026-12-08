@@ -82,6 +82,12 @@ class PaperBroker:
             raise ValueError("Adding to existing positions is not supported")
         if side in {"sell", "cover"} and (position is None or quantity > abs(position.quantity)):
             raise ValueError("Close order exceeds the existing position")
+        # The close side must match the position's direction; a mismatch would
+        # move cash the wrong way (ROADMAP 0.6). Checked before any state change.
+        if side == "sell" and position is not None and position.quantity < 0:
+            raise ValueError("sell only closes a long position")
+        if side == "cover" and position is not None and position.quantity > 0:
+            raise ValueError("cover only closes a short position")
         buy_side = side in {"buy", "cover"}
         fill = next_bar_open * (1 + self.slippage_bps / 10_000 * (1 if buy_side else -1))
         fee = self.fees.order_fee(quantity)

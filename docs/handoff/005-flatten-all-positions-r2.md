@@ -75,7 +75,7 @@ None.
 
 ## Copilot review
 
-**Review passed; commits pushed and PR #11 open.**
+**Review passed; commits pushed; PR #11 merged.**
 
 The r1 finding is fixed: `close_all` now rejects non-positive retry counts
 before attempting any close, and the new regression cases fail if that guard
@@ -117,4 +117,5 @@ Commits:
 - `395219cf4f1efc79a784bda035e92b72609eeb6f` — `fix(execution): flatten every position even when one close fails`
 - `dc34ec4ac1e4d7ce189cc92a26eb67fb92b0d3d1` — `docs(copilot): keep copilot to review, test and commit`
 
-PR: [#11](https://github.com/Okkar06/Okkar-Jr-Trading/pull/11).
+Implementation PR: [#11](https://github.com/Okkar06/Okkar-Jr-Trading/pull/11) (merged).
+Handoff review follow-up: [#12](https://github.com/Okkar06/Okkar-Jr-Trading/pull/12).
