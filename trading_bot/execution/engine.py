@@ -6,6 +6,7 @@ from typing import Any
 
 from trading_bot.config.loaders import load_risk_limits
 from trading_bot.config.settings import Settings
+from trading_bot.execution.exits import exit_trigger, ratchet_trailing_stop
 from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeSchedule
@@ -70,6 +71,7 @@ class TradeExecutor:
         stop_price: float,
         take_profit: float,
         when: datetime,
+        trailing_distance: float | None = None,
         # Fail closed: no defaults; None means "unknown" and places no order.
         data_age_seconds: float | None,
         halted: bool | None,
@@ -136,6 +138,7 @@ class TradeExecutor:
         order, reason = self.risk.approve_entry(
             stop_loss=stop_price,
             take_profit=take_profit,
+            trailing_distance=trailing_distance,
             symbol=symbol,
             side=side,
             quantity=quantity,
@@ -183,25 +186,36 @@ class TradeExecutor:
             symbol=symbol, decision="SKIP", reason=reason, inputs=inputs, outcome="no order"
         )
 
-    def manage_bar(
-        self, symbol: str, bar: dict[str, Any], next_bar_open: float
-    ) -> dict[str, Any] | None:
+    def manage_bar(self, symbol: str, bar: dict[str, Any]) -> dict[str, Any] | None:
+        """Apply one completed bar to an open position with the shared exit rule
+        (trading_bot/execution/exits.py, the same rule as the backtester): a gap
+        past the stop or target fills at the bar's open; a bar touching both
+        exits at the stop; otherwise a touched level fills at its price. If the
+        position stays open, its trailing stop ratchets on this bar's high/low.
+        A malformed bar raises ValueError (fail closed, nothing is guessed)."""
         position = self.broker.positions_by_symbol.get(symbol)
         if position is None:
             return None
-        self.broker.mark(symbol, bar["close"])
-        if position.quantity > 0:
-            stop = max(position.stop_loss or float("-inf"), position.trailing_stop or float("-inf"))
-            if position.take_profit is not None and bar["high"] >= position.take_profit:
-                return self._close(symbol, abs(position.quantity), next_bar_open)
-            if stop != float("-inf") and bar["low"] <= stop:
-                return self._close(symbol, abs(position.quantity), next_bar_open)
-        elif position.quantity < 0:
-            stop = min(position.stop_loss or float("inf"), position.trailing_stop or float("inf"))
-            if position.take_profit is not None and bar["low"] <= position.take_profit:
-                return self._close(symbol, abs(position.quantity), next_bar_open, short=True)
-            if stop != float("inf") and bar["high"] >= stop:
-                return self._close(symbol, abs(position.quantity), next_bar_open, short=True)
+        trigger = exit_trigger(
+            position.direction,
+            bar,
+            stop=position.active_stop(),
+            target=position.take_profit,
+        )
+        self.broker.mark(symbol, float(bar["close"]))
+        if trigger is not None:
+            reason = f"{trigger.reason}{' (gap at open)' if trigger.gapped else ''}"
+            return self._close_with_retry(symbol, abs(position.quantity), trigger.price, reason)
+        if position.trailing_distance is not None:
+            self.broker.set_trailing_stop(
+                symbol,
+                ratchet_trailing_stop(
+                    position.direction,
+                    position.trailing_stop,
+                    bar,
+                    position.trailing_distance,
+                ),
+            )
         return None
 
     def update_trailing_stop(self, symbol: str, stop: float) -> None:
@@ -247,17 +261,12 @@ class TradeExecutor:
             for symbol, position in self.broker.positions_by_symbol.items()
         }
 
-    def _close(
-        self, symbol: str, quantity: float, next_bar_open: float, short: bool = False
-    ) -> dict[str, Any]:
-        return self._close_with_retry(symbol, quantity, next_bar_open, short)
-
     def _close_with_retry(
-        self, symbol: str, quantity: float, price: float, short: bool = False
+        self, symbol: str, quantity: float, price: float, reason: str
     ) -> dict[str, Any]:
         for attempt in range(3):
             try:
-                return self._approved_close(symbol, quantity, price, "stop or target")
+                return self._approved_close(symbol, quantity, price, reason)
             except Exception as error:
                 if attempt == 2:
                     send_alert(self.alert, f"Failed to close {symbol} after 3 attempts: {error}")

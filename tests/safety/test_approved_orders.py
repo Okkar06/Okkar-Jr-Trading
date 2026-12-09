@@ -260,7 +260,8 @@ def test_executor_entry_and_exit_both_go_through_approved_orders() -> None:
         regime="CALM_TREND",
     )
     assert entry is not None and entry["decision_id"]
-    exit_fill = executor.manage_bar("AAPL", {"close": 111, "high": 111, "low": 109}, 110)
+    bar = {"open": 110, "high": 111, "low": 109, "close": 111}
+    exit_fill = executor.manage_bar("AAPL", bar)
     assert exit_fill is not None
     assert exit_fill["side"] == "sell"
     assert exit_fill["decision_id"] != entry["decision_id"]

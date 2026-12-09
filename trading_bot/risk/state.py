@@ -14,12 +14,12 @@ See docs/handoff/014-persisted-risk-state.md (ROADMAP 7b).
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from dataclasses import asdict, dataclass
 from math import isfinite
 from pathlib import Path
 from typing import Any
+
+from trading_bot.atomic_file import atomic_write_text
 
 DEFAULT_STATE_PATH = Path("data/risk_state.json")
 
@@ -79,17 +79,4 @@ class RiskStateStore:
             )
 
     def save(self, state: RiskState) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(asdict(state), indent=2, sort_keys=True)
-        handle, temp_name = tempfile.mkstemp(
-            dir=self.path.parent, prefix=f".{self.path.name}.", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                file.write(payload)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(temp_name, self.path)  # atomic on the same filesystem
-        except BaseException:
-            Path(temp_name).unlink(missing_ok=True)
-            raise
+        atomic_write_text(self.path, json.dumps(asdict(state), indent=2, sort_keys=True))

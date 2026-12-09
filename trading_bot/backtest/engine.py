@@ -6,6 +6,7 @@ from datetime import time
 
 from trading_bot.config.loaders import load_risk_limits
 from trading_bot.config.settings import Settings
+from trading_bot.execution.exits import exit_trigger, initial_trailing_stop, ratchet_trailing_stop
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.market import ET, entry_time_allowed, flatten_due
 from trading_bot.sizing import size_order, step_for_precision
@@ -135,30 +136,33 @@ def run_backtest(
             if spec.exit.trailing_stop
             else None
         )
-        best_high = entry
+        if trailing_distance is not None:
+            stop_price = max(stop_price, initial_trailing_stop("long", entry, trailing_distance))
+        sell = 1 - slippage_bps / 10_000
         exit_price = None
         exit_index = i + 1
+        exit_reason = "data end"
         for j in range(i + 1, len(bars)):
             bar = bars[j]
             local = bar["timestamp"].astimezone(ET)
             if local.date() != entry_time.date():
-                exit_price, exit_index = bars[j - 1]["close"], j - 1
+                exit_price, exit_index, exit_reason = bars[j - 1]["close"], j - 1, "session end"
                 break
-            best_high = max(best_high, bar["high"])
-            if trailing_distance is not None:
-                stop_price = max(stop_price, best_high - trailing_distance)
-            if bar["low"] <= stop_price:
-                exit_price, exit_index = stop_price * (1 - slippage_bps / 10_000), j
-                break
-            if bar["high"] >= take_profit:
-                exit_price, exit_index = take_profit * (1 - slippage_bps / 10_000), j
+            # The shared exit rule (same as paper): gaps fill at the open, the
+            # stop wins a bar that touches both, the trailing stop moves after.
+            trigger = exit_trigger("long", bar, stop=stop_price, target=take_profit)
+            if trigger is not None:
+                exit_price, exit_index = trigger.price * sell, j
+                exit_reason = trigger.reason + (" (gap at open)" if trigger.gapped else "")
                 break
             if flatten_due(local, flatten_at):
-                exit_price, exit_index = bar["close"] * (1 - slippage_bps / 10_000), j
+                exit_price, exit_index, exit_reason = bar["close"] * sell, j, "flatten"
                 break
+            if trailing_distance is not None:
+                stop_price = ratchet_trailing_stop("long", stop_price, bar, trailing_distance)
         if exit_price is None:
             final = bars[-1]
-            exit_price, exit_index = final["close"] * (1 - slippage_bps / 10_000), len(bars) - 1
+            exit_price, exit_index = final["close"] * sell, len(bars) - 1
         exit_fee = fees.order_fee(quantity, price=exit_price, side="sell")
         pnl = (exit_price - entry) * quantity - entry_fee - exit_fee
         cash += exit_price * quantity - exit_fee
@@ -171,6 +175,7 @@ def run_backtest(
                 "quantity": quantity,
                 "net_pnl": pnl,
                 "fees": entry_fee + exit_fee,
+                "exit_reason": exit_reason,
             }
         )
         equity_peak = max(equity_peak, cash)

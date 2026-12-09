@@ -22,6 +22,7 @@ def approved(
     *,
     stop_loss: float | None = None,
     take_profit: float | None = None,
+    trailing_distance: float | None = None,
 ) -> ApprovedOrder:
     side = side.lower()
     return _sign(
@@ -33,6 +34,7 @@ def approved(
         reason="test setup",
         stop_loss=stop_loss,
         take_profit=take_profit,
+        trailing_distance=trailing_distance,
     )
 
 
@@ -45,8 +47,17 @@ def place(
     *,
     stop_loss: float | None = None,
     take_profit: float | None = None,
+    trailing_distance: float | None = None,
 ) -> dict[str, Any]:
     """Same arguments as the old broker.submit_market_order, but signed."""
     return broker.execute(
-        approved(symbol, side, quantity, stop_loss=stop_loss, take_profit=take_profit), price
+        approved(
+            symbol,
+            side,
+            quantity,
+            stop_loss=stop_loss,
+            take_profit=take_profit,
+            trailing_distance=trailing_distance,
+        ),
+        price,
     )

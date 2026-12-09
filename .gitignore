@@ -13,6 +13,8 @@ secrets/
 data/*.db
 data/risk_state.json
 data/.risk_state.json.*
+data/paper_state.json
+data/.paper_state.json.*
 data/cache/
 logs/
 *.log

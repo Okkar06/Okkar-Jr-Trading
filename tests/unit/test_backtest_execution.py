@@ -179,10 +179,10 @@ def test_executor_fails_closed_when_broker_submission_raises(monkeypatch):
 @pytest.mark.parametrize(
     ("side", "stop", "target", "bar", "expected_order"),
     [
-        ("buy", 95, 110, {"close": 109, "high": 111, "low": 99}, "sell"),
-        ("buy", 95, 110, {"close": 94, "high": 100, "low": 94}, "sell"),
-        ("short", 105, 90, {"close": 91, "high": 101, "low": 89}, "cover"),
-        ("short", 105, 90, {"close": 106, "high": 106, "low": 99}, "cover"),
+        ("buy", 95, 110, {"open": 100, "close": 109, "high": 111, "low": 99}, "sell"),
+        ("buy", 95, 110, {"open": 100, "close": 94, "high": 100, "low": 94}, "sell"),
+        ("short", 105, 90, {"open": 100, "close": 91, "high": 101, "low": 89}, "cover"),
+        ("short", 105, 90, {"open": 100, "close": 106, "high": 106, "low": 99}, "cover"),
     ],
 )
 def test_manage_bar_closes_long_and_short_protective_levels(
@@ -191,7 +191,7 @@ def test_manage_bar_closes_long_and_short_protective_levels(
     broker = PaperBroker(1000, slippage_bps=0, allow_shorts=True)
     place(broker, "AAPL", side, 1, 100, stop_loss=stop, take_profit=target)
     executor = TradeExecutor(broker, RiskEngine(), FeeModel())
-    result = executor.manage_bar("AAPL", bar, next_bar_open=100)
+    result = executor.manage_bar("AAPL", bar)
     assert result is not None
     assert result["side"] == expected_order
     assert broker.positions() == {}
@@ -199,7 +199,7 @@ def test_manage_bar_closes_long_and_short_protective_levels(
 
 def test_manage_bar_ignores_symbols_without_positions():
     executor = TradeExecutor(PaperBroker(1000), RiskEngine(), FeeModel())
-    assert executor.manage_bar("AAPL", {"close": 100, "high": 101, "low": 99}, 100) is None
+    assert executor.manage_bar("AAPL", {"open": 100, "close": 100, "high": 101, "low": 99}) is None
 
 
 def test_executor_retries_transient_close_failure(monkeypatch):
@@ -217,7 +217,8 @@ def test_executor_retries_transient_close_failure(monkeypatch):
         return submit(*args, **kwargs)
 
     monkeypatch.setattr(broker, "execute", fail_once)
-    result = executor.manage_bar("AAPL", {"close": 110, "high": 111, "low": 109}, next_bar_open=110)
+    bar = {"open": 109.5, "close": 110, "high": 111, "low": 109}
+    result = executor.manage_bar("AAPL", bar)
     assert attempts == 2
     assert result is not None
     assert result["side"] == "sell"

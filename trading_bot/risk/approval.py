@@ -45,6 +45,9 @@ class ApprovedOrder:
     reason: str
     stop_loss: float | None = None
     take_profit: float | None = None
+    # Distance of an auto-ratcheting trailing stop (ROADMAP 8); signed with the
+    # rest, so it cannot be changed after approval.
+    trailing_distance: float | None = None
     signature: str = ""
 
     def __repr__(self) -> str:  # never print the signature
@@ -79,6 +82,12 @@ def _check_shape(order: ApprovedOrder) -> None:
         raise PermissionError("Approved quantity must be finite and positive")
     if not order.decision_id:
         raise PermissionError("Approved order needs a decision id")
+    if order.trailing_distance is not None and (
+        order.kind != "entry"
+        or not isfinite(order.trailing_distance)
+        or order.trailing_distance <= 0
+    ):
+        raise PermissionError("A trailing distance must be finite, positive and on an entry")
 
 
 def _sign(
@@ -91,6 +100,7 @@ def _sign(
     reason: str,
     stop_loss: float | None = None,
     take_profit: float | None = None,
+    trailing_distance: float | None = None,
 ) -> ApprovedOrder:
     """Issue a signed order. ONLY the risk engine may call this."""
     order = ApprovedOrder(
@@ -102,6 +112,7 @@ def _sign(
         reason=reason,
         stop_loss=stop_loss,
         take_profit=take_profit,
+        trailing_distance=None if trailing_distance is None else float(trailing_distance),
     )
     _check_shape(order)
     return replace(order, signature=_signature(order))

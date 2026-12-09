@@ -210,6 +210,7 @@ class RiskEngine:
         *,
         stop_loss: float | None,
         take_profit: float | None,
+        trailing_distance: float | None = None,
         **checks: Any,
     ) -> tuple[ApprovedOrder | None, str]:
         """Run every entry check (assess_entry); only if all pass, issue a signed
@@ -227,6 +228,7 @@ class RiskEngine:
             reason=reason,
             stop_loss=stop_loss,
             take_profit=take_profit,
+            trailing_distance=trailing_distance,
         )
         return order, reason
 
