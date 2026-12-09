@@ -28,7 +28,7 @@ STAGES_FILE = ROOT / "trading_bot/config/stages.yaml"
 RAW: dict[str, Any] = yaml.safe_load(STAGES_FILE.read_text(encoding="utf-8"))
 TIGER = TigerFeeModel.from_yaml(ROOT / "trading_bot/config/fees.yaml")
 SPEC = ROOT / "trading_bot/strategies/specs/opening_range_breakout.yaml"
-CSV = ROOT / "tests/data/sample_bars.csv"
+CSV = ROOT / "tests/fixtures/sample_bars.csv"
 
 
 # --- The checked-in stages -------------------------------------------------------------

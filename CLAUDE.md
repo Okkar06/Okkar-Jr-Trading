@@ -31,11 +31,13 @@ Use the project venv (`.venv`, Python 3.11; create with
 `uv pip install --python .venv/Scripts/python.exe -e ".[dev,data,ai,broker,schedule]"`).
 - Lint/format: ruff check . && ruff format --check .
 - Types: mypy trading_bot
-- Tests: pytest -q --cov=trading_bot
+- Tests: pytest -q --cov=trading_bot --cov-report=json:coverage.json --cov-fail-under=80
+  then python scripts/check_coverage_floors.py coverage.json (90% safety floors)
+- Hooks: pre-commit install, then pre-commit run --all-files
 - Security: bandit -r trading_bot -ll && pip-audit && gitleaks detect --no-banner
 - Backtest sample: python -m trading_bot.main backtest
   --spec trading_bot/strategies/specs/opening_range_breakout.yaml
-  --csv tests/data/sample_bars.csv --symbol AAPL
+  --csv tests/fixtures/sample_bars.csv --symbol AAPL
   (uses the Tiger fee schedule in trading_bot/config/fees.yaml)
 
 ## Layout

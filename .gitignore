@@ -28,6 +28,7 @@ __pycache__/
 .mypy_cache/
 .hypothesis/
 .coverage
+coverage.json
 .coverage.*
 htmlcov/
 coverage.xml
@@ -37,4 +38,3 @@ dist/
 
 # Claude Code local-only settings
 .claude/settings.local.json
-
