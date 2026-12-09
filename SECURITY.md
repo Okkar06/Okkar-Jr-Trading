@@ -9,7 +9,8 @@ money, so secrets are handled as follows.
   `tiger_openapi_config.properties` and `secrets/` are gitignored.
   `.env.example` contains placeholder names only.
 - Environment variables, loaded from a local `.env` file or the shell:
-  `OPENAI_API_KEY` / `XAI_API_KEY` (LLM), `TIGER_ID`, `TIGER_ACCOUNT`.
+  `OPENAI_API_KEY` / `XAI_API_KEY` (LLM), `TIGER_ID`, `TIGER_PAPER_ACCOUNT`, `TIGER_LIVE_ACCOUNT`
+  (loaded as pydantic `SecretStr`, so they never appear in repr or logs).
 - The Tiger private key stays in a file **outside the repo**. Only its path is
   configured (`TIGER_PRIVATE_KEY_PATH`). Restrict the file to your user
   account.

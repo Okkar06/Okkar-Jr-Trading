@@ -5,6 +5,7 @@ import json
 import sys
 
 from trading_bot.backtest.engine import run_backtest
+from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings, load_yaml
 from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.execution.tiger import TigerBroker
@@ -27,7 +28,7 @@ ZERO_FEES_WARNING = "Fees are zero placeholders: results ignore fees and are not
 
 
 def _universe() -> set[str]:
-    return set(load_yaml(ROOT / "trading_bot/config/universe.yaml")["symbols"])
+    return set(load_universe().symbols)
 
 
 def _fee_model() -> FeeSchedule:
@@ -139,9 +140,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(json.dumps({**stage_info, **result}, indent=2, allow_nan=False))
             return 0 if result["status"] == "BACKTEST_PASS" else 1
-        spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
+        settings = Settings.from_env()
+        spec = load_spec(args.spec, _universe(), settings.allow_shorts)
         equity = args.starting_equity if args.starting_equity is not None else stage.starting_equity
-        report = run_backtest(spec, bars, starting_equity=equity, fees=fees)
+        report = run_backtest(
+            spec,
+            bars,
+            starting_equity=equity,
+            fees=fees,
+            fractional=settings.fractional_shares,
+            fractional_precision=settings.fractional_precision,
+            min_order_value=settings.fractional_min_order_value,
+        )
         output = {
             **stage_info,
             "fees_configured": not fees.is_unconfigured,

@@ -4,6 +4,8 @@ from collections.abc import Callable
 from datetime import datetime, time
 from typing import Any
 
+from trading_bot.config.loaders import load_risk_limits
+from trading_bot.config.settings import Settings
 from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeSchedule
@@ -12,6 +14,11 @@ from trading_bot.market import ET, flatten_due
 from trading_bot.risk.engine import RiskEngine
 from trading_bot.sizing import apply_size_factor, size_order, step_for_precision
 from trading_bot.universe import fractional_allowed
+
+# Defaults come from the config schemas (ROADMAP 2), not repeated literals.
+# These are the code defaults; the CLI passes the environment-loaded Settings.
+_SETTINGS = Settings()
+_LIMITS = load_risk_limits()
 
 
 class TradeExecutor:
@@ -23,11 +30,11 @@ class TradeExecutor:
         risk: RiskEngine,
         fees: FeeSchedule,
         *,
-        max_trades_per_day: int = 3,
-        fractional: bool = True,
-        precision: int = 5,
-        fractional_min_order_value: float = 1.0,
-        jumpy_size_factor: float = 0.5,
+        max_trades_per_day: int = _SETTINGS.max_trades_per_day,
+        fractional: bool = _SETTINGS.fractional_shares,
+        precision: int = _SETTINGS.fractional_precision,
+        fractional_min_order_value: float = _SETTINGS.fractional_min_order_value,
+        jumpy_size_factor: float = _LIMITS.jumpy_size_factor,
         alert: Callable[[str], None] | None = None,
         decision_logger: DecisionLogger | None = None,
         fractional_live_symbols: frozenset[str] | None = None,

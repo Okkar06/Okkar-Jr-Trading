@@ -8,4 +8,8 @@
 6. Live mode is off by default and requires both `LIVE_TRADING=true` and `--confirm-live`. The Tiger order adapter still fails closed, so no live orders can currently be placed.
 7. P&L/reporting is net of fees. Stage and strategy promotion, deposits/withdrawals, and live authorization are manual user actions; the bot never transfers funds or advances a stage.
 
+# Configuration
+
+Every YAML config is loaded through a strict pydantic schema: unknown keys, missing keys and wrong types are errors, so the bot does not start on a bad file. The schemas are `risk_limits.yaml` and `universe.yaml` in `trading_bot/config/loaders.py`, `fees.yaml` in `TigerFeeConfig`, and `stages.yaml` in `StagesConfig`. The YAML files and `Settings` are the single source of the defaults; code takes its defaults from them. Secrets (`OPENAI_API_KEY`, `XAI_API_KEY`, `TIGER_ID`, `TIGER_PAPER_ACCOUNT`, `TIGER_LIVE_ACCOUNT`) are `SecretStr` fields on `Settings`, so they never appear in repr or logs.
+
 The first draft has interfaces and baseline implementations, but does not yet include a live scheduler/feed, complete walk-forward and parameter-robustness validation, or verified Tiger SDK calls. Do not treat these as production-ready.

@@ -12,16 +12,12 @@ from __future__ import annotations
 from collections.abc import Collection
 from pathlib import Path
 
-from trading_bot.config.settings import ROOT, load_yaml
-
-UNIVERSE_FILE = ROOT / "trading_bot/config/universe.yaml"
+from trading_bot.config.loaders import UNIVERSE_FILE, load_universe
 
 
 def load_fractional_live_symbols(path: str | Path = UNIVERSE_FILE) -> frozenset[str]:
-    values = load_yaml(path).get("fractional_live_symbols") or []
-    if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
-        raise ValueError("fractional_live_symbols must be a list of symbols")
-    return frozenset(item.upper() for item in values)
+    """Validated by the strict universe.yaml schema (ROADMAP 2)."""
+    return frozenset(load_universe(path).fractional_live_symbols)
 
 
 def fractional_allowed(

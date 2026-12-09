@@ -4,10 +4,16 @@ import math
 from dataclasses import asdict, dataclass
 from datetime import time
 
+from trading_bot.config.loaders import load_risk_limits
+from trading_bot.config.settings import Settings
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.market import ET, entry_time_allowed, flatten_due
 from trading_bot.sizing import size_order, step_for_precision
 from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
+
+# Defaults come from the config schemas (ROADMAP 2), not repeated literals.
+_SETTINGS = Settings()
+_LIMITS = load_risk_limits()
 
 
 @dataclass
@@ -65,11 +71,11 @@ def run_backtest(
     *,
     starting_equity: float = 100.0,
     fees: FeeSchedule = ZERO_FEE_MODEL,
-    risk_fraction: float = 0.01,
-    fractional: bool = True,
-    fractional_precision: int = 5,
-    max_position_fraction: float = 0.5,
-    min_order_value: float = 1.0,
+    risk_fraction: float = _LIMITS.risk_per_trade_pct,
+    fractional: bool = _SETTINGS.fractional_shares,
+    fractional_precision: int = _SETTINGS.fractional_precision,
+    max_position_fraction: float = _LIMITS.max_stock_exposure_pct,
+    min_order_value: float = _SETTINGS.fractional_min_order_value,
     slippage_bps: float = 5.0,
     flatten_at: time = time(15, 50),
 ) -> BacktestReport:

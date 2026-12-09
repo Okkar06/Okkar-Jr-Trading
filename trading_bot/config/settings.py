@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,18 +27,41 @@ class Settings(BaseModel):
     no_entry_minutes_after_open: int = Field(default=5, ge=0)
     no_entry_minutes_before_close: int = Field(default=30, ge=0)
     max_trades_per_day: int = Field(default=3, ge=1)
-    jumpy_size_factor: float = Field(default=0.5, gt=0, le=1)
+    # jumpy_size_factor lives in risk_limits.yaml (single source, ROADMAP 2).
     llm_provider: str = "openai"
     settled_cash_only: bool = True
     # Persisted kill switch, peak equity and trade count (ROADMAP 7b; gitignored).
     risk_state_path: str = "data/risk_state.json"
+
+    # Secrets (ROADMAP 2): SecretStr never shows the value in repr, str or logs.
+    # Empty values in .env count as missing (None). Paper and live use separate
+    # Tiger accounts; the live one is only for the guarded live mode (item 20).
+    openai_api_key: SecretStr | None = None
+    xai_api_key: SecretStr | None = None
+    tiger_id: SecretStr | None = None
+    tiger_paper_account: SecretStr | None = None
+    tiger_live_account: SecretStr | None = None
+    tiger_private_key_path: str | None = None
+
+    @field_validator(
+        "openai_api_key",
+        "xai_api_key",
+        "tiger_id",
+        "tiger_paper_account",
+        "tiger_live_account",
+        "tiger_private_key_path",
+        mode="before",
+    )
+    @classmethod
+    def _empty_is_missing(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> Settings:
         values: dict[str, Any] = {}
         path = env_file or ROOT / ".env"
         if path.exists():
-            for line in path.read_text().splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
                     key, value = line.split("=", 1)

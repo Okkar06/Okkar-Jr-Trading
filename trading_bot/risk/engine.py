@@ -3,6 +3,7 @@ from datetime import datetime
 from math import isfinite
 from typing import Any
 
+from trading_bot.config.loaders import load_risk_limits
 from trading_bot.market import entry_time_allowed, market_is_open
 from trading_bot.regime.classifier import Regime
 from trading_bot.risk.approval import (
@@ -15,17 +16,21 @@ from trading_bot.risk.state import RiskState, RiskStateStore
 
 KNOWN_REGIMES = frozenset(regime.value for regime in Regime)
 
+# risk_limits.yaml is the single source of the default limits (ROADMAP 2). It is
+# validated strictly at import, so a bad file stops the bot (fail closed).
+_CONFIG = load_risk_limits()
+
 
 @dataclass(frozen=True)
 class RiskLimits:
-    risk_per_trade_pct: float = 0.01
-    daily_loss_limit_pct: float = 0.03
-    max_drawdown_pct: float = 0.15
-    max_open_positions: int = 2
-    max_stock_exposure_pct: float = 0.50
+    risk_per_trade_pct: float = _CONFIG.risk_per_trade_pct
+    daily_loss_limit_pct: float = _CONFIG.daily_loss_limit_pct
+    max_drawdown_pct: float = _CONFIG.max_drawdown_pct
+    max_open_positions: int = _CONFIG.max_open_positions
+    max_stock_exposure_pct: float = _CONFIG.max_stock_exposure_pct
     # All open positions together (no leverage; human decision 2026-12-08).
-    max_total_exposure_pct: float = 1.00
-    short_margin_minimum: float = 2000.0
+    max_total_exposure_pct: float = _CONFIG.max_total_exposure_pct
+    short_margin_minimum: float = _CONFIG.short_margin_minimum
 
     def __post_init__(self) -> None:
         fractions = (
@@ -127,7 +132,7 @@ class RiskEngine:
         halted: bool | None,
         fees_ok: bool,
         regime: str | None,
-        data_stale_seconds: float = 60.0,
+        data_stale_seconds: float = _CONFIG.data_stale_seconds,
         shorts_ready: bool = False,
         live_mode: bool = False,
         margin_account: bool = False,
@@ -250,7 +255,7 @@ class RiskEngine:
 
     @staticmethod
     def apply_regime_sizing(
-        quantity: float, regime: str | None, jumpy_factor: float = 0.5
+        quantity: float, regime: str | None, jumpy_factor: float = _CONFIG.jumpy_size_factor
     ) -> float:
         if regime == "CRASH":
             return 0.0
