@@ -8,7 +8,7 @@ from trading_bot.execution.flatten import FlattenError, close_all, send_alert
 from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import FeeSchedule
 from trading_bot.logging_setup import DecisionLogger
-from trading_bot.market import flatten_due
+from trading_bot.market import ET, flatten_due
 from trading_bot.risk.engine import RiskEngine
 from trading_bot.sizing import apply_size_factor, size_order, step_for_precision
 from trading_bot.universe import fractional_allowed
@@ -45,8 +45,15 @@ class TradeExecutor:
         self.jumpy_size_factor = jumpy_size_factor
         self.alert = alert or (lambda message: None)
         self.logger = decision_logger or DecisionLogger()
-        self.trades_today = 0
-        self.peak_equity = broker.equity()
+        self.risk.record_equity(broker.equity())
+
+    @property
+    def trades_today(self) -> int:
+        return self.risk.state.trades_today
+
+    @property
+    def peak_equity(self) -> float:
+        return self.risk.state.peak_equity
 
     def enter(
         self,
@@ -56,8 +63,6 @@ class TradeExecutor:
         stop_price: float,
         take_profit: float,
         when: datetime,
-        daily_pnl: float,
-        exposures: dict[str, float],
         # Fail closed: no defaults; None means "unknown" and places no order.
         data_age_seconds: float | None,
         halted: bool | None,
@@ -70,11 +75,16 @@ class TradeExecutor:
         shorts_paper_stage_passed: bool = False,
     ) -> dict[str, Any] | None:
         side = side.lower()
-        self.peak_equity = max(self.peak_equity, self.broker.equity())
-        if self.risk.update_drawdown(self.broker.equity(), self.peak_equity):
+        if when.tzinfo is None or when.utcoffset() is None:
+            self._reject(symbol, "invalid market timestamp", {})
+            return None
+        equity = self.broker.equity()
+        peak = self.risk.record_equity(equity)
+        if self.risk.update_drawdown(equity, peak):
             self._emergency_flatten()
             self._reject(symbol, "maximum drawdown kill switch", {})
             return None
+        self.risk.start_trading_day(when.astimezone(ET).date().isoformat())
         if self.trades_today >= self.max_trades_per_day:
             self._reject(symbol, "maximum trades per day reached", {})
             return None
@@ -124,8 +134,10 @@ class TradeExecutor:
             quantity=quantity,
             price=entry_price,
             equity=self.broker.equity(),
-            daily_pnl=daily_pnl,
-            open_positions=exposures,
+            # Risk state comes from the broker, never from the caller: today's
+            # realized + unrealized P&L, and the value of every open position.
+            daily_pnl=self.broker.todays_pnl(),
+            open_positions=self.broker.exposures(),
             when=when,
             data_age_seconds=data_age_seconds,
             halted=halted,
@@ -149,7 +161,7 @@ class TradeExecutor:
                 symbol, f"order submission failed ({type(error).__name__})", {"quantity": quantity}
             )
             return None
-        self.trades_today += 1
+        self.risk.count_trade()
         self.logger.log(
             symbol=symbol,
             decision="ENTER",
@@ -215,8 +227,8 @@ class TradeExecutor:
         """Close every position; if any stays open, block new entries."""
         try:
             return close_all(self._open_quantities(), close, alert=self.alert)
-        except FlattenError:
-            self.risk.kill_switch = True
+        except FlattenError as error:
+            self.risk.trip_kill_switch(f"flatten failed: {error}")
             raise
 
     def _open_quantities(self) -> dict[str, float]:
@@ -251,5 +263,5 @@ class TradeExecutor:
         self._close_all_or_halt(close)
 
     def reset_day(self) -> None:
-        self.trades_today = 0
+        self.risk.reset_trade_count()
         self.broker.daily_pnl = 0.0

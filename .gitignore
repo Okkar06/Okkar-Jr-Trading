@@ -11,6 +11,8 @@ secrets/
 *.db
 *.sqlite*
 data/*.db
+data/risk_state.json
+data/.risk_state.json.*
 data/cache/
 logs/
 *.log

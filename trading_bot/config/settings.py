@@ -30,6 +30,8 @@ class Settings(BaseModel):
     jumpy_size_factor: float = Field(default=0.5, gt=0, le=1)
     llm_provider: str = "openai"
     settled_cash_only: bool = True
+    # Persisted kill switch, peak equity and trade count (ROADMAP 7b; gitignored).
+    risk_state_path: str = "data/risk_state.json"
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> Settings:

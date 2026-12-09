@@ -152,8 +152,6 @@ def test_emergency_flatten_closes_every_symbol_it_can() -> None:
             stop_price=49,
             take_profit=60,
             when=datetime(2024, 1, 3, 10, 0, tzinfo=ET),
-            daily_pnl=0,
-            exposures={},
             data_age_seconds=0,
             halted=False,
             regime="CALM_TREND",

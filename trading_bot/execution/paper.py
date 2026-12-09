@@ -59,6 +59,17 @@ class PaperBroker:
     def positions(self) -> dict[str, float]:
         return {symbol: position.quantity for symbol, position in self.positions_by_symbol.items()}
 
+    def exposures(self) -> dict[str, float]:
+        """Market value of each open position (absolute, at the last price)."""
+        return {
+            symbol: abs(position.quantity) * self._last_prices.get(symbol, position.average_price)
+            for symbol, position in self.positions_by_symbol.items()
+        }
+
+    def todays_pnl(self) -> float:
+        """Today's realized P&L plus unrealized P&L on open positions (net of fees)."""
+        return self.daily_pnl + self.unrealized_pnl()
+
     def equity(self) -> float:
         return self.cash + sum(
             position.quantity * self._last_prices.get(symbol, position.average_price)

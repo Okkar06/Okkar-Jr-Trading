@@ -3,6 +3,7 @@ daily_loss_limit_pct: 0.03
 max_drawdown_pct: 0.15
 max_open_positions: 2
 max_stock_exposure_pct: 0.50
+max_total_exposure_pct: 1.00   # all positions together: no leverage (2026-12-08)
 short_margin_minimum: 2000
 data_stale_seconds: 60
 jumpy_size_factor: 0.5

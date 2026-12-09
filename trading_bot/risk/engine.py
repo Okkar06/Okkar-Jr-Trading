@@ -11,6 +11,7 @@ from trading_bot.risk.approval import (
     _sign,
     new_decision_id,
 )
+from trading_bot.risk.state import RiskState, RiskStateStore
 
 KNOWN_REGIMES = frozenset(regime.value for regime in Regime)
 
@@ -22,6 +23,8 @@ class RiskLimits:
     max_drawdown_pct: float = 0.15
     max_open_positions: int = 2
     max_stock_exposure_pct: float = 0.50
+    # All open positions together (no leverage; human decision 2026-12-08).
+    max_total_exposure_pct: float = 1.00
     short_margin_minimum: float = 2000.0
 
     def __post_init__(self) -> None:
@@ -30,6 +33,7 @@ class RiskLimits:
             self.daily_loss_limit_pct,
             self.max_drawdown_pct,
             self.max_stock_exposure_pct,
+            self.max_total_exposure_pct,
         )
         if not all(isfinite(value) and 0 < value <= 1 for value in fractions):
             raise ValueError("Risk percentages must be finite and between 0 and 1")
@@ -38,10 +42,73 @@ class RiskLimits:
 
 
 class RiskEngine:
-    def __init__(self, limits: RiskLimits = RiskLimits(), allow_shorts: bool = False):
+    """Entry checks, order approval, and the persisted risk state (kill switch,
+    peak equity, today's trade count). Without a store the state lives in
+    memory only (tests, backtests); the trading loop must pass a store."""
+
+    def __init__(
+        self,
+        limits: RiskLimits = RiskLimits(),
+        allow_shorts: bool = False,
+        state_store: RiskStateStore | None = None,
+    ):
         self.limits = limits
         self.allow_shorts = allow_shorts
-        self.kill_switch = False
+        self._store = state_store
+        self.state: RiskState = state_store.load() if state_store else RiskState()
+
+    def _persist(self) -> None:
+        if self._store is not None:
+            self._store.save(self.state)
+
+    @property
+    def kill_switch(self) -> bool:
+        return self.state.kill_switch
+
+    @kill_switch.setter
+    def kill_switch(self, value: bool) -> None:
+        if not value:
+            raise PermissionError(
+                "The kill switch can only be turned off by the human "
+                "(trading-bot reset-kill-switch --confirm)"
+            )
+        self.trip_kill_switch("kill switch set")
+
+    def trip_kill_switch(self, reason: str) -> None:
+        """Turn the kill switch on and persist it. Never turns it off."""
+        if not self.state.kill_switch:
+            self.state.kill_switch = True
+            self.state.kill_switch_reason = reason
+            self._persist()
+
+    def reset_kill_switch(self) -> None:
+        """HUMAN ACTION ONLY: called by `trading-bot reset-kill-switch --confirm`.
+        A source-scan test ensures nothing else in trading_bot/ calls it."""
+        self.state.kill_switch = False
+        self.state.kill_switch_reason = ""
+        self._persist()
+
+    def record_equity(self, equity: float) -> float:
+        """Raise the persisted peak equity if needed; return the peak."""
+        if isfinite(equity) and equity > self.state.peak_equity:
+            self.state.peak_equity = equity
+            self._persist()
+        return self.state.peak_equity
+
+    def start_trading_day(self, day: str) -> None:
+        """Roll the persisted trade count over when the ET trading date changes."""
+        if self.state.trading_date != day:
+            self.state.trading_date = day
+            self.state.trades_today = 0
+            self._persist()
+
+    def count_trade(self) -> None:
+        self.state.trades_today += 1
+        self._persist()
+
+    def reset_trade_count(self) -> None:
+        self.state.trades_today = 0
+        self._persist()
 
     def assess_entry(
         self,
@@ -108,6 +175,9 @@ class RiskEngine:
         exposure = open_positions.get(symbol, 0.0) + quantity * price
         if exposure > equity * self.limits.max_stock_exposure_pct:
             return False, "maximum stock exposure exceeded"
+        total_exposure = sum(open_positions.values()) + quantity * price
+        if total_exposure > equity * self.limits.max_total_exposure_pct:
+            return False, "maximum total exposure exceeded"
         if side.lower() == "short" and not (self.allow_shorts and shorts_ready):
             return False, "short selling is disabled or not approved"
         if side.lower() == "short" and not shortable:
@@ -190,8 +260,7 @@ class RiskEngine:
 
     def update_drawdown(self, equity: float, peak_equity: float) -> bool:
         if peak_equity > 0 and equity <= peak_equity * (1 - self.limits.max_drawdown_pct):
-            self.kill_switch = True
+            self.trip_kill_switch(
+                f"maximum drawdown: equity {equity:.2f} vs peak {peak_equity:.2f}"
+            )
         return self.kill_switch
-
-    def reset_kill_switch(self) -> None:
-        self.kill_switch = False

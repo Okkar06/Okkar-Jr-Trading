@@ -11,6 +11,8 @@ from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
 from trading_bot.review.report import write_review
+from trading_bot.risk.engine import RiskEngine
+from trading_bot.risk.state import RiskStateStore
 from trading_bot.stages.config import find_stage, load_stages
 from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.spec_engine import load_spec
@@ -30,6 +32,22 @@ def _universe() -> set[str]:
 
 def _fee_model() -> FeeSchedule:
     return TigerFeeModel.from_yaml(ROOT / "trading_bot/config/fees.yaml")
+
+
+def _reset_kill_switch(confirmed: bool) -> int:
+    """The only place the kill switch is turned off: an explicit human command."""
+    store = RiskStateStore(Settings.from_env().risk_state_path)
+    risk = RiskEngine(state_store=store)
+    if not risk.kill_switch:
+        print("Kill switch is already off; nothing changed.")
+        return 0
+    print(f"Kill switch is ON: {risk.state.kill_switch_reason}")
+    if not confirmed:
+        print("Refused: re-run with --confirm to turn it off.", file=sys.stderr)
+        return 2
+    risk.reset_kill_switch()
+    print("Kill switch turned OFF by human command.")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -63,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("--symbol")
     validator.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     sub.add_parser("list-strategies")
+    reset = sub.add_parser(
+        "reset-kill-switch",
+        help="HUMAN ACTION: turn the persisted kill switch off (requires --confirm)",
+    )
+    reset.add_argument("--confirm", action="store_true")
     review = sub.add_parser("review")
     review.add_argument("--output", default="reports/end-of-day.md")
     promotion = sub.add_parser("promotion_report")
@@ -82,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-strategy":
         print(json.dumps(import_strategy(args.spec, Settings.from_env().allow_shorts), indent=2))
         return 0
+    if args.command == "reset-kill-switch":
+        return _reset_kill_switch(args.confirm)
     if args.command == "list-strategies":
         registry = load_yaml(ROOT / "trading_bot/strategies/registry.yaml")
         for name, item in registry.get("strategies", {}).items():

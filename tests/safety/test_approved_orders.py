@@ -255,8 +255,6 @@ def test_executor_entry_and_exit_both_go_through_approved_orders() -> None:
         stop_price=96,
         take_profit=110,
         when=OPEN,
-        daily_pnl=0,
-        exposures={},
         data_age_seconds=0,
         halted=False,
         regime="CALM_TREND",
