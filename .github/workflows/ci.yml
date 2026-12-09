@@ -17,13 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      # TODO: pin these actions to full commit SHAs (security skill).
-      - uses: actions/checkout@v7
+      # Actions are pinned to full commit SHAs (security skill); dependabot
+      # (github-actions ecosystem) proposes updates.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
           cache: pip
@@ -45,10 +46,13 @@ jobs:
         run: mypy trading_bot
 
       - name: Tests with coverage
-        # Ratchet: 81.0% after ROADMAP 0.8 (branch coverage), above the 75% target
-        # from testing-rules. Never lower it. Per-module 90% floors for risk/,
-        # execution/, stages/ and fees are a roadmap item 1 follow-up.
-        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-fail-under=80
+        # Ratchet: overall floor 80% (above the 75% target in testing-rules).
+        # Never lower it.
+        run: pytest -q --cov=trading_bot --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=80
+
+      - name: Per-module coverage floors
+        # 90% for risk/, execution/, stages/, fees.py and sizing.py.
+        run: python scripts/check_coverage_floors.py coverage.json
 
       - name: Bandit
         run: bandit -r trading_bot -ll
@@ -60,10 +64,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: gitleaks/gitleaks-action@v3
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

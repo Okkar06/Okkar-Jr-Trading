@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from tests.order_helpers import place
 from trading_bot.execution.engine import TradeExecutor
 from trading_bot.execution.flatten import FlattenError, close_all
 from trading_bot.execution.paper import PaperBroker
@@ -30,19 +31,19 @@ class FlakyBroker(PaperBroker):
         self.failing = failing
         self.close_attempts: dict[str, int] = {}
 
-    def submit_market_order(
+    def _fill(
         self, symbol: str, side: str, quantity: float, next_bar_open: float, **kwargs: Any
     ) -> dict[str, Any]:
         if side in {"sell", "cover"}:
             self.close_attempts[symbol] = self.close_attempts.get(symbol, 0) + 1
             if symbol in self.failing:
                 raise ConnectionError(f"broker rejected close for {symbol}")
-        return super().submit_market_order(symbol, side, quantity, next_bar_open, **kwargs)
+        return super()._fill(symbol, side, quantity, next_bar_open, **kwargs)
 
 
 def open_three(broker: PaperBroker) -> dict[str, float]:
     for symbol in SYMBOLS:
-        broker.submit_market_order(symbol, "buy", 1, 100)
+        place(broker, symbol, "buy", 1, 100)
     return dict.fromkeys(SYMBOLS, 101.0)
 
 
@@ -151,8 +152,6 @@ def test_emergency_flatten_closes_every_symbol_it_can() -> None:
             stop_price=49,
             take_profit=60,
             when=datetime(2024, 1, 3, 10, 0, tzinfo=ET),
-            daily_pnl=0,
-            exposures={},
             data_age_seconds=0,
             halted=False,
             regime="CALM_TREND",
@@ -172,7 +171,7 @@ def test_paper_flatten_all_closes_every_symbol_it_can() -> None:
     prices = open_three(broker)
     alerts: list[str] = []
     with pytest.raises(FlattenError) as raised:
-        broker.flatten_all(prices, alert=alerts.append)
+        broker.flatten_all(prices, risk=RiskEngine(), alert=alerts.append)
     assert broker.positions() == {"NVDA": 1}
     assert set(raised.value.failures) == {"NVDA"}
     assert len(alerts) == 1
@@ -181,7 +180,7 @@ def test_paper_flatten_all_closes_every_symbol_it_can() -> None:
 def test_paper_flatten_all_success_returns_every_fill() -> None:
     broker = PaperBroker(10_000, slippage_bps=0)
     prices = open_three(broker)
-    fills = broker.flatten_all(prices)
+    fills = broker.flatten_all(prices, risk=RiskEngine())
     assert [fill["symbol"] for fill in fills] == list(SYMBOLS)
     assert broker.positions() == {}
 

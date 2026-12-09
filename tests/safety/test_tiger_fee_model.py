@@ -18,6 +18,7 @@ import yaml
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from tests.order_helpers import place
 from trading_bot import main
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.execution.paper import PaperBroker
@@ -209,9 +210,9 @@ def test_all_zero_schedule_counts_as_unconfigured() -> None:
 
 def test_paper_round_trip_charges_tiger_fees() -> None:
     broker = PaperBroker(1000, TIGER, slippage_bps=0)
-    broker.submit_market_order("AAPL", "buy", 1, 50)
+    place(broker, "AAPL", "buy", 1, 50)
     assert broker.cash == pytest.approx(1000 - 50 - 2.17)
-    broker.submit_market_order("AAPL", "sell", 1, 60)
+    place(broker, "AAPL", "sell", 1, 60)
     assert broker.cash == pytest.approx(1000 + 10 - 2.17 - 2.18)
     assert broker.realized_pnl == pytest.approx(10 - 4.35)
     assert broker.total_fees == pytest.approx(4.35)

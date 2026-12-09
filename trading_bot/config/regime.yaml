@@ -1,0 +1,8 @@
+# Market regime thresholds (ROADMAP 9). Fractions of price, read by
+# trading_bot/regime/classifier.py through RegimeConfig. The classifier looks
+# at the symbol's closes from today's session up to the decision bar.
+# Values are the classifier's original defaults; change them on purpose only.
+min_bars: 2            # fewer closes than this: regime unknown (no entry)
+crash_change: -0.05    # session move at or below -5%: CRASH (no new entries)
+jump_return: 0.03      # any bar-to-bar move of 3% or more: JUMPY (smaller size)
+sideways_band: 0.01    # session move within +/-1%: SIDEWAYS, otherwise CALM_TREND

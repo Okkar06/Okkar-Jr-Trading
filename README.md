@@ -40,11 +40,15 @@ The two supplied strategies are **unproven examples only**. Never treat research
 
 ## Paper and live modes
 
+Position sizing (`trading_bot/sizing.py`) is shared by backtests and paper trading. It never exceeds the risk budget (1% of equity at the stop), the per-position cap (50% of equity) or the cash on hand including the buy fee, and it rounds quantities down to Tiger's 0.00001-share step. Within those limits it picks the size with the best expected profit after fees, so for an expensive stock it may buy 0.99999 shares (fractional fee capped at USD 1 per side) instead of 1.2 shares. Paper and backtests treat every watchlist symbol as fractional-eligible; live trading uses fractional shares only for symbols listed in `fractional_live_symbols` in `universe.yaml` (empty until you confirm them from the Tiger app's "Fractional" tag).
+
 The `PaperBroker` is a deterministic next-bar-open simulator with configured slippage, fees, fractional/whole-share handling, cash, positions, and realized/unrealized P&L. Real-time feed integration and scheduling are not configured in this first draft, so `paper` mode stops rather than pretending to trade. No live order path is enabled.
 
 Live mode requires both `LIVE_TRADING=true` in `.env` and `--confirm-live`; even with both, Tiger execution refuses to start until its SDK calls and account safeguards are verified. Shorts remain disabled by default in both modes. Live shorts additionally require a margin account, equity at least the configured minimum, and a passed dedicated shorts paper stage; see the short-selling guard in the risk engine.
 
 ## Stages and reporting
+
+`trading_bot/config/stages.yaml` lists the capital stages: Stage 1 paper $1,000, Stage 2 paper $2,000, then live $100, $200 and $500. Each stage has its own fee rule (`profit_to_fee_multiple`): paper stages take a trade when its expected profit at least covers the round-trip fees (1x), live stages require at least twice the fees (2x), and the loader rejects any live stage below 2x. `backtest` and `validate-strategy` run under `--stage` (default `Stage 1`) and report the stage, its mode and the fee rule used.
 
 `promotion_report` reports every configurable criterion and recommends only the next stage. It says `DO NOT ADD FUNDS` after a losing recent period or while in drawdown. Stage deposits and withdrawals are kept in a separate SQLite ledger, not included in trading P&L. The stage history schema is available for recording manual promotion decisions; nothing promotes a strategy or moves funds automatically.
 

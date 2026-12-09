@@ -5,7 +5,7 @@ import logging
 import os
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 
 class NewsDecision(BaseModel):
@@ -17,18 +17,27 @@ class NewsDecision(BaseModel):
 
 
 class LLMClient:
-    def __init__(self, provider: str = "openai", timeout: float = 10.0):
+    def __init__(
+        self, provider: str = "openai", timeout: float = 10.0, api_key: SecretStr | None = None
+    ):
         self.provider = provider.lower()
         self.timeout = timeout
+        # Pass Settings.openai_api_key / xai_api_key. Without one, the key is read
+        # from the environment at call time. Kept as SecretStr until the SDK call.
+        self._api_key = api_key
+
+    def _key(self) -> SecretStr | None:
+        if self._api_key is not None:
+            return self._api_key
+        raw = os.getenv("XAI_API_KEY" if self.provider == "xai" else "OPENAI_API_KEY")
+        return SecretStr(raw) if raw and raw.strip() else None
 
     def news_check(self, symbol: str, headlines: list[str]) -> NewsDecision:
         try:
             from openai import OpenAI
 
-            key = (
-                os.getenv("XAI_API_KEY") if self.provider == "xai" else os.getenv("OPENAI_API_KEY")
-            )
-            if not key:
+            key = self._key()
+            if key is None or not key.get_secret_value():
                 raise RuntimeError("LLM API key is missing")
             base_url: str | None = None
             if self.provider == "xai":
@@ -38,7 +47,12 @@ class LLMClient:
             from pathlib import Path
 
             prompt = (Path(__file__).parent / "prompts/news_check.txt").read_text(encoding="utf-8")
-            client = OpenAI(api_key=key, timeout=self.timeout, max_retries=0, base_url=base_url)
+            client = OpenAI(
+                api_key=key.get_secret_value(),
+                timeout=self.timeout,
+                max_retries=0,
+                base_url=base_url,
+            )
             response = client.chat.completions.create(
                 model="grok-2-latest" if self.provider == "xai" else "gpt-4o-mini",
                 messages=[

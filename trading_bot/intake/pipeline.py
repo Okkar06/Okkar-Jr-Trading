@@ -7,12 +7,12 @@ from pathlib import Path
 import yaml
 
 from trading_bot.backtest.engine import run_backtest
-from trading_bot.config.settings import ROOT, load_yaml
+from trading_bot.config.loaders import load_universe
+from trading_bot.config.settings import ROOT
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.strategies.spec_engine import STRATEGY_NAME_RE, load_spec, spec_fingerprint
 
 REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
-UNIVERSE_FILE = ROOT / "trading_bot/config/universe.yaml"
 SPECS_DIR = ROOT / "trading_bot/strategies/specs"
 
 _log = logging.getLogger("trading_bot.intake")
@@ -62,7 +62,7 @@ def _write_registry(registry: dict) -> None:
 
 
 def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
-    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
+    universe = set(load_universe().symbols)
     spec = load_spec(path, universe, allow_shorts)
     target = _spec_path(spec.name)
     fingerprint = spec_fingerprint(spec)
@@ -99,7 +99,7 @@ def validate_strategy(
     starting_equity: float = 100.0,
 ) -> dict:
     spec_path = _spec_path(name)
-    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
+    universe = set(load_universe().symbols)
     spec = load_spec(spec_path, universe)
     fingerprint = spec_fingerprint(spec)
     registry = _read_registry()
@@ -221,7 +221,7 @@ def validate_strategy(
 def eligible_strategies(mode: str) -> list[str]:
     threshold = {"paper": {"PAPER_APPROVED", "LIVE_APPROVED"}, "live": {"LIVE_APPROVED"}}
     registry = _read_registry()
-    universe = set(load_yaml(UNIVERSE_FILE)["symbols"])
+    universe = set(load_universe().symbols)
     return [
         name
         for name, entry in registry["strategies"].items()

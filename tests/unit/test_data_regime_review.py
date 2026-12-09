@@ -80,19 +80,18 @@ def test_bar_store_round_trips_filtered_time_ranges(tmp_path):
 
     assert [bar["close"] for bar in loaded] == [10, 11]
     assert store.load("MSFT", "1min", start, end) == []
-    store.connection.close()
 
 
 @pytest.mark.parametrize(
     ("closes", "expected"),
     [
-        ([], Regime.SIDEWAYS),
-        ([100], Regime.SIDEWAYS),
+        ([], None),  # unknown: fail closed
+        ([100], None),
         ([100, 94], Regime.CRASH),
         ([100, 104], Regime.JUMPY),
         ([100, 100.5], Regime.SIDEWAYS),
         ([100, 102], Regime.CALM_TREND),
-        ([100, 0, 100], Regime.JUMPY),
+        ([100, 0, 100], None),  # a non-positive close is bad data
     ],
 )
 def test_classifier_maps_market_changes_to_known_regimes(closes, expected):

@@ -1,5 +1,7 @@
 from typing import NoReturn
 
+from trading_bot.risk.approval import verify
+
 
 class TigerBroker:
     """Fail-closed Tiger adapter placeholder; SDK calls must be verified before use."""
@@ -17,7 +19,8 @@ class TigerBroker:
     def quotes(self, symbols: list[str]) -> NoReturn:
         raise NotImplementedError("# TODO(verify tigeropen): verify quote API")
 
-    def submit_market_order(self, *args: object, **kwargs: object) -> NoReturn:
+    def execute(self, order: object, fill_price: float) -> NoReturn:
+        verify(order)  # only risk-approved orders, even before placement exists
         raise RuntimeError("Tiger order placement is untested and disabled")
 
     # TODO(verify tigeropen): validate fractional order support, order types, and precision.

@@ -19,7 +19,7 @@ from trading_bot.intake import pipeline
 
 ROOT = Path(__file__).parents[2]
 SPEC = ROOT / "trading_bot/strategies/specs/opening_range_breakout.yaml"
-CSV = ROOT / "tests/data/sample_bars.csv"
+CSV = ROOT / "tests/fixtures/sample_bars.csv"
 REAL_FEES = FeeModel(minimum_per_order_usd=1.0, per_share_usd=0.005)
 
 

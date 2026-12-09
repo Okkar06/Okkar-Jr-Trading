@@ -45,8 +45,6 @@ def enter(executor: TradeExecutor, **overrides: Any) -> dict[str, Any] | None:
         "stop_price": 96,
         "take_profit": 110,
         "when": OPEN,
-        "daily_pnl": 0,
-        "exposures": {},
         "data_age_seconds": 0.0,
         "halted": False,
         "regime": "CALM_TREND",

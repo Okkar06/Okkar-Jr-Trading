@@ -9,7 +9,7 @@ from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.custom.example_stub import ExampleStrategy
 from trading_bot.strategies.spec_engine import StrategySpec, load_spec, signal
 
-ROOT = Path(__file__).parents[1]
+ROOT = Path(__file__).parents[2]
 
 
 def base_spec():

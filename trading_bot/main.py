@@ -5,12 +5,16 @@ import json
 import sys
 
 from trading_bot.backtest.engine import run_backtest
+from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings, load_yaml
 from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
 from trading_bot.review.report import write_review
+from trading_bot.risk.engine import RiskEngine
+from trading_bot.risk.state import RiskStateStore
+from trading_bot.stages.config import find_stage, load_stages
 from trading_bot.stages.promotion import promotion_report
 from trading_bot.strategies.spec_engine import load_spec
 
@@ -24,11 +28,27 @@ ZERO_FEES_WARNING = "Fees are zero placeholders: results ignore fees and are not
 
 
 def _universe() -> set[str]:
-    return set(load_yaml(ROOT / "trading_bot/config/universe.yaml")["symbols"])
+    return set(load_universe().symbols)
 
 
 def _fee_model() -> FeeSchedule:
     return TigerFeeModel.from_yaml(ROOT / "trading_bot/config/fees.yaml")
+
+
+def _reset_kill_switch(confirmed: bool) -> int:
+    """The only place the kill switch is turned off: an explicit human command."""
+    store = RiskStateStore(Settings.from_env().risk_state_path)
+    risk = RiskEngine(state_store=store)
+    if not risk.kill_switch:
+        print("Kill switch is already off; nothing changed.")
+        return 0
+    print(f"Kill switch is ON: {risk.state.kill_switch_reason}")
+    if not confirmed:
+        print("Refused: re-run with --confirm to turn it off.", file=sys.stderr)
+        return 2
+    risk.reset_kill_switch()
+    print("Kill switch turned OFF by human command.")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -42,7 +62,13 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("--spec", required=True)
     backtest.add_argument("--csv", required=True)
     backtest.add_argument("--symbol")
-    backtest.add_argument("--starting-equity", type=float, default=100.0)
+    backtest.add_argument(
+        "--starting-equity",
+        type=float,
+        default=None,
+        help="override the stage's starting equity (the stage's fee rule still applies)",
+    )
+    backtest.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     backtest.add_argument(
         "--allow-zero-fees",
         action="store_true",
@@ -54,7 +80,13 @@ def build_parser() -> argparse.ArgumentParser:
     validator.add_argument("name")
     validator.add_argument("--csv", required=True)
     validator.add_argument("--symbol")
+    validator.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     sub.add_parser("list-strategies")
+    reset = sub.add_parser(
+        "reset-kill-switch",
+        help="HUMAN ACTION: turn the persisted kill switch off (requires --confirm)",
+    )
+    reset.add_argument("--confirm", action="store_true")
     review = sub.add_parser("review")
     review.add_argument("--output", default="reports/end-of-day.md")
     promotion = sub.add_parser("promotion_report")
@@ -74,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import-strategy":
         print(json.dumps(import_strategy(args.spec, Settings.from_env().allow_shorts), indent=2))
         return 0
+    if args.command == "reset-kill-switch":
+        return _reset_kill_switch(args.confirm)
     if args.command == "list-strategies":
         registry = load_yaml(ROOT / "trading_bot/strategies/registry.yaml")
         for name, item in registry.get("strategies", {}).items():
@@ -85,16 +119,41 @@ def main(argv: list[str] | None = None) -> int:
         if fees.is_unconfigured and not allow_zero:
             print(ZERO_FEES_MESSAGE, file=sys.stderr)
             return 2
+        try:
+            stage = find_stage(load_stages(), args.stage)
+        except ValueError as error:
+            print(f"Refused: {error}", file=sys.stderr)
+            return 2
+        # The stage decides the fee rule (paper 1x, live 2x) and starting equity.
+        fees = fees.with_profit_multiple(stage.profit_to_fee_multiple)
+        stage_info = {
+            "stage": stage.name,
+            "stage_mode": stage.mode,
+            "profit_to_fee_multiple": stage.profit_to_fee_multiple,
+        }
         bars = CSVDataSource(args.csv).bars(getattr(args, "symbol", None))
         if not bars:
             raise ValueError("CSV contains no matching bars")
         if args.command == "validate-strategy":
-            result = validate_strategy(args.name, bars, fees=fees)
-            print(json.dumps(result, indent=2, allow_nan=False))
+            result = validate_strategy(
+                args.name, bars, fees=fees, starting_equity=stage.starting_equity
+            )
+            print(json.dumps({**stage_info, **result}, indent=2, allow_nan=False))
             return 0 if result["status"] == "BACKTEST_PASS" else 1
-        spec = load_spec(args.spec, _universe(), Settings.from_env().allow_shorts)
-        report = run_backtest(spec, bars, starting_equity=args.starting_equity, fees=fees)
+        settings = Settings.from_env()
+        spec = load_spec(args.spec, _universe(), settings.allow_shorts)
+        equity = args.starting_equity if args.starting_equity is not None else stage.starting_equity
+        report = run_backtest(
+            spec,
+            bars,
+            starting_equity=equity,
+            fees=fees,
+            fractional=settings.fractional_shares,
+            fractional_precision=settings.fractional_precision,
+            min_order_value=settings.fractional_min_order_value,
+        )
         output = {
+            **stage_info,
             "fees_configured": not fees.is_unconfigured,
             "fees_verified": fees.verified,
             **report.to_dict(),

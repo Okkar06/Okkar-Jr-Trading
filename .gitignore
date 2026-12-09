@@ -11,6 +11,10 @@ secrets/
 *.db
 *.sqlite*
 data/*.db
+data/risk_state.json
+data/.risk_state.json.*
+data/paper_state.json
+data/.paper_state.json.*
 data/cache/
 logs/
 *.log
@@ -26,6 +30,7 @@ __pycache__/
 .mypy_cache/
 .hypothesis/
 .coverage
+coverage.json
 .coverage.*
 htmlcov/
 coverage.xml
@@ -35,4 +40,3 @@ dist/
 
 # Claude Code local-only settings
 .claude/settings.local.json
-

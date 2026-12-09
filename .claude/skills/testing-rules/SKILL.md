@@ -13,18 +13,19 @@ description: Use whenever writing or changing code, fixing a bug, or preparing a
   above limits, fees always applied, rounding never increases risk).
 
 ## Layout
-- tests/unit/, tests/integration/, tests/safety/ (red-line tests),
-  tests/fixtures/ (small CSV bar files, sample specs).
-- The first draft keeps flat test files in tests/ and data in tests/data/;
-  move them into this layout as each area is reworked (see docs/ROADMAP.md).
+- tests/unit/, tests/integration/ (CLI, files, several modules together),
+  tests/safety/ (red-line tests), tests/fixtures/ (small CSV bar files,
+  sample specs). Shared test helpers live in tests/ (e.g. order_helpers.py).
 
 ## Determinism
 - No real network in tests. Fake Clock for time. Fixed random seeds.
   Fake broker, fake data source, fake LLM, fake notifier.
 
 ## Coverage
-- >= 90% for risk/, execution/, stages/ and the fee model; >= 75% overall.
-  Do not write meaningless tests to inflate coverage.
+- >= 90% for risk/, execution/, stages/, fees.py and sizing.py, enforced in
+  CI by scripts/check_coverage_floors.py. Overall: CI ratchet 80% (target
+  >= 75%); never lower either. Do not write meaningless tests to inflate
+  coverage.
 
 ## Rules
 - Never skip, xfail or delete a test to make the suite pass without
@@ -36,8 +37,10 @@ Run them from the project venv (.venv, Python 3.11).
 1. ruff check .
 2. ruff format --check .
 3. mypy trading_bot
-4. pytest -q --cov=trading_bot --cov-report=term-missing
+4. pytest -q --cov=trading_bot --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=80
+   then python scripts/check_coverage_floors.py coverage.json
 5. bandit -r trading_bot -ll
 6. pip-audit
-7. gitleaks detect --no-banner (if installed; otherwise say so)
+7. gitleaks dir . --redact=100 --no-banner (if installed; otherwise say so)
+8. pre-commit run --all-files (hooks installed with `pre-commit install`)
 Paste a short summary of each result into the handoff.
