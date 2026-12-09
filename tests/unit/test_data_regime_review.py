@@ -80,7 +80,6 @@ def test_bar_store_round_trips_filtered_time_ranges(tmp_path):
 
     assert [bar["close"] for bar in loaded] == [10, 11]
     assert store.load("MSFT", "1min", start, end) == []
-    store.connection.close()
 
 
 @pytest.mark.parametrize(
