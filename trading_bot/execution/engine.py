@@ -208,7 +208,10 @@ class TradeExecutor:
         self.broker.set_trailing_stop(symbol, stop)
 
     def flatten(
-        self, when: datetime, next_bar_opens: dict[str, float], flatten_at: time = time(15, 50)
+        self,
+        when: datetime,
+        next_bar_opens: dict[str, float],
+        flatten_at: time = _SETTINGS.flatten_time,
     ) -> list[dict[str, Any]]:
         if not flatten_due(when, flatten_at):
             return []

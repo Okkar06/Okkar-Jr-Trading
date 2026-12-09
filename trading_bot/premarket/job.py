@@ -1,5 +1,6 @@
-from datetime import date, datetime
+from datetime import date
 
+from trading_bot.clock import Clock, SystemClock
 from trading_bot.market import ET
 
 
@@ -8,10 +9,11 @@ def check_watchlist(
     headline_provider,
     llm_client,
     cache: dict[tuple[date, str], object] | None = None,
+    clock: Clock | None = None,
 ) -> dict[str, object]:
-    """Run one advisory news check per symbol per trading date."""
+    """Run one advisory news check per symbol per New York trading date."""
     cache = cache if cache is not None else {}
-    today = datetime.now(ET).date()
+    today = (clock or SystemClock()).now().astimezone(ET).date()
     decisions = {}
     for symbol in symbols:
         key = (today, symbol)

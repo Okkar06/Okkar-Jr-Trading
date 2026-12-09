@@ -77,7 +77,7 @@ def run_backtest(
     max_position_fraction: float = _LIMITS.max_stock_exposure_pct,
     min_order_value: float = _SETTINGS.fractional_min_order_value,
     slippage_bps: float = 5.0,
-    flatten_at: time = time(15, 50),
+    flatten_at: time = _SETTINGS.flatten_time,
 ) -> BacktestReport:
     """Run a conservative, single-symbol next-bar-open intraday backtest."""
     bars = sorted(bars, key=lambda bar: bar["timestamp"])

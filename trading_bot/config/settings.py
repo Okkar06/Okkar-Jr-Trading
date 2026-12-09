@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import time
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +21,10 @@ class Settings(BaseModel):
     fractional_precision: int = Field(default=5, ge=0, le=8)
     fractional_min_order_value: float = Field(default=1.0, ge=0)
     fractional_order_types: list[str] = ["market"]
-    flatten_time: str = "15:50"
+    # Daily flatten time (New York). Early-close days flatten earlier (below).
+    flatten_time: time = time(15, 50)
     # On early-close days, flatten this many minutes before the bell instead.
-    # Wired into the trading loop with the rest of these settings (ROADMAP 2-3).
+    # market.flatten_due and the executor/backtest take their defaults from here.
     flatten_minutes_before_close: int = Field(default=10, ge=1, le=120)
     no_entry_minutes_after_open: int = Field(default=5, ge=0)
     no_entry_minutes_before_close: int = Field(default=30, ge=0)
@@ -42,6 +44,13 @@ class Settings(BaseModel):
     tiger_paper_account: SecretStr | None = None
     tiger_live_account: SecretStr | None = None
     tiger_private_key_path: str | None = None
+
+    @field_validator("flatten_time")
+    @classmethod
+    def _flatten_in_session(cls, value: time) -> time:
+        if value.tzinfo is not None or not time(9, 30) < value <= time(16):
+            raise ValueError("flatten_time must be a New York time after 09:30 and by 16:00")
+        return value
 
     @field_validator(
         "openai_api_key",

@@ -12,4 +12,8 @@
 
 Every YAML config is loaded through a strict pydantic schema: unknown keys, missing keys and wrong types are errors, so the bot does not start on a bad file. The schemas are `risk_limits.yaml` and `universe.yaml` in `trading_bot/config/loaders.py`, `fees.yaml` in `TigerFeeConfig`, and `stages.yaml` in `StagesConfig`. The YAML files and `Settings` are the single source of the defaults; code takes its defaults from them. Secrets (`OPENAI_API_KEY`, `XAI_API_KEY`, `TIGER_ID`, `TIGER_PAPER_ACCOUNT`, `TIGER_LIVE_ACCOUNT`) are `SecretStr` fields on `Settings`, so they never appear in repr or logs.
 
+# Time and calendar
+
+Logic never reads the wall clock directly. It takes a `Clock` from `trading_bot/clock.py` (`SystemClock` in production, `FakeClock` in tests), and a source-scan test enforces this. The NYSE calendar in `trading_bot/market.py` comes from the exchange_calendars library (XNYS, 2000 to 2030). A date outside that range raises an error instead of guessing. Entry windows, the flatten time and the early-close flatten margin default to the values in `Settings`.
+
 The first draft has interfaces and baseline implementations, but does not yet include a live scheduler/feed, complete walk-forward and parameter-robustness validation, or verified Tiger SDK calls. Do not treat these as production-ready.
