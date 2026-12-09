@@ -4,7 +4,7 @@ from math import isfinite
 from typing import Any
 
 from trading_bot.execution.flatten import close_all
-from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
+from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 
 
 @dataclass
@@ -23,7 +23,7 @@ class PaperBroker:
     def __init__(
         self,
         starting_cash: float = 100.0,
-        fee_model: FeeModel = ZERO_FEE_MODEL,
+        fee_model: FeeSchedule = ZERO_FEE_MODEL,
         slippage_bps: float = 5.0,
         allow_shorts: bool = False,
         fractional_shares: bool = True,
@@ -90,7 +90,7 @@ class PaperBroker:
             raise ValueError("cover only closes a short position")
         buy_side = side in {"buy", "cover"}
         fill = next_bar_open * (1 + self.slippage_bps / 10_000 * (1 if buy_side else -1))
-        fee = self.fees.order_fee(quantity)
+        fee = self.fees.order_fee(quantity, price=fill, side=side)
         if side == "buy":
             cost = fill * quantity + fee
             if cost > self.cash:

@@ -8,7 +8,7 @@ import yaml
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.settings import ROOT, load_yaml
-from trading_bot.fees import ZERO_FEE_MODEL, FeeModel
+from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.strategies.spec_engine import STRATEGY_NAME_RE, load_spec, spec_fingerprint
 
 REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
@@ -95,7 +95,7 @@ def validate_strategy(
     name: str,
     bars: list[dict],
     *,
-    fees: FeeModel = ZERO_FEE_MODEL,
+    fees: FeeSchedule = ZERO_FEE_MODEL,
     starting_equity: float = 100.0,
 ) -> dict:
     spec_path = _spec_path(name)
