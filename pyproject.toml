@@ -62,6 +62,7 @@ module = [
   "trading_bot.execution.*",
   "trading_bot.stages.*",
   "trading_bot.fees",
+  "trading_bot.strategies.*",
 ]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true

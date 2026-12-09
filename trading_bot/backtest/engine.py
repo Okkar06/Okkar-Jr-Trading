@@ -10,7 +10,7 @@ from trading_bot.execution.exits import exit_trigger, initial_trailing_stop, rat
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.market import ET, entry_time_allowed, flatten_due
 from trading_bot.sizing import size_order, step_for_precision
-from trading_bot.strategies.spec_engine import StrategySpec, _indicator_value, signal
+from trading_bot.strategies.spec_engine import StrategySpec, evaluate
 
 # Defaults come from the config schemas (ROADMAP 2), not repeated literals.
 _SETTINGS = Settings()
@@ -38,17 +38,17 @@ class BacktestReport:
         return asdict(self)
 
 
-def _atr(spec: StrategySpec, bars: list[dict]) -> float:
+def _atr(spec: StrategySpec, bars: list[dict], index: int, values: dict) -> float:
+    """ATR at bars[index]: the spec's first ATR indicator if it has a value,
+    else a 14-bar average true range ending at that bar."""
     indicator = next((item for item in spec.indicators if item.type == "ATR"), None)
-    if indicator is not None:
-        value = _indicator_value(indicator, bars, len(bars) - 1)
-        if value is not None:
-            return value
+    if indicator is not None and values.get(indicator.id) is not None:
+        return float(values[indicator.id])
     period = 14
-    recent = bars[-period:]
+    recent = bars[max(0, index + 1 - period) : index + 1]
     ranges = []
-    for index, bar in enumerate(recent):
-        previous = recent[index - 1]["close"] if index else bar["close"]
+    for position, bar in enumerate(recent):
+        previous = recent[position - 1]["close"] if position else bar["close"]
         ranges.append(
             max(bar["high"] - bar["low"], abs(bar["high"] - previous), abs(bar["low"] - previous))
         )
@@ -88,9 +88,11 @@ def run_backtest(
     equity_curve = [starting_equity]
     trades: list[dict] = []
     skipped = 0
+    # One pass; evaluations[i] uses only bars[: i + 1] (ROADMAP 10).
+    evaluations = evaluate(spec, bars)
     i = 0
     while i < len(bars) - 1:
-        if not signal(spec, bars[: i + 1]):
+        if not evaluations[i].signal:
             i += 1
             continue
         entry_bar = bars[i + 1]
@@ -102,7 +104,7 @@ def run_backtest(
             i += 1
             continue
         entry = entry_bar["open"] * (1 + slippage_bps / 10_000)
-        atr = _atr(spec, bars[: i + 1])
+        atr = _atr(spec, bars, i, evaluations[i].values)
         risk = _distance(spec.exit.stop_loss, entry, entry * 0.01, atr)
         stop = entry - risk
         target_distance = _distance(spec.exit.take_profit, entry, risk, atr)
