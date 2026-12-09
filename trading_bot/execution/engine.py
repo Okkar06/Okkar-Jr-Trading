@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime, time
 from typing import Any
 
@@ -77,6 +77,7 @@ class TradeExecutor:
         halted: bool | None,
         side: str = "long",
         regime: str | None,
+        allowed_regimes: Collection[str] | None = None,
         shortable: bool = False,
         earnings_clear: bool = False,
         live_mode: bool = False,
@@ -157,6 +158,7 @@ class TradeExecutor:
             margin_account=margin_account,
             shorts_paper_stage_passed=shorts_paper_stage_passed,
             regime=regime,
+            allowed_regimes=allowed_regimes,
             shortable=shortable,
             earnings_clear=earnings_clear,
         )

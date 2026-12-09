@@ -3,6 +3,7 @@
 Every YAML config has one pydantic schema here or next to its owner:
   - risk_limits.yaml -> RiskLimitsConfig (this module)
   - universe.yaml    -> UniverseConfig (this module)
+  - regime.yaml      -> RegimeConfig (this module)
   - fees.yaml        -> trading_bot.fees.TigerFeeConfig
   - stages.yaml      -> trading_bot.stages.config.StagesConfig
 Unknown keys, missing keys and wrong types are errors (fail closed): a bad
@@ -24,6 +25,7 @@ from trading_bot.config.settings import ROOT, load_yaml
 CONFIG_DIR = ROOT / "trading_bot/config"
 RISK_LIMITS_FILE = CONFIG_DIR / "risk_limits.yaml"
 UNIVERSE_FILE = CONFIG_DIR / "universe.yaml"
+REGIME_FILE = CONFIG_DIR / "regime.yaml"
 
 Fraction = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9]{0,9}(\.[A-Z])?$")
@@ -67,6 +69,23 @@ class UniverseConfig(_Strict):
         if unknown:
             raise ValueError(f"fractional_live_symbols not in symbols: {unknown}")
         return self
+
+
+class RegimeConfig(_Strict):
+    min_bars: int = Field(ge=2)
+    crash_change: float = Field(gt=-1, lt=0, allow_inf_nan=False)
+    jump_return: Fraction
+    sideways_band: float = Field(ge=0, lt=1, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> RegimeConfig:
+        if self.sideways_band >= -self.crash_change:
+            raise ValueError("sideways_band must be smaller than the crash move")
+        return self
+
+
+def load_regime(path: str | Path = REGIME_FILE) -> RegimeConfig:
+    return RegimeConfig.model_validate(load_yaml(path))
 
 
 def load_risk_limits(path: str | Path = RISK_LIMITS_FILE) -> RiskLimitsConfig:

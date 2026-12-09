@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
@@ -140,7 +141,10 @@ class RiskEngine:
         margin_minimum: float | None = None,
         shortable: bool = False,
         earnings_clear: bool = False,
+        allowed_regimes: Collection[str] | None = None,
     ) -> tuple[bool, str]:
+        """`allowed_regimes`: the strategy's spec list; None means the caller
+        has no strategy restriction (CRASH and unknown are refused anyway)."""
         if self.kill_switch:
             return False, "kill switch active"
         if regime is None:
@@ -149,6 +153,8 @@ class RiskEngine:
             return False, "unrecognized market regime"
         if regime == "CRASH":
             return False, "CRASH regime blocks new entries"
+        if allowed_regimes is not None and regime not in allowed_regimes:
+            return False, f"{regime} regime is not allowed by the strategy"
         if data_age_seconds is None:
             return False, "market data age unknown"
         if halted is None:
