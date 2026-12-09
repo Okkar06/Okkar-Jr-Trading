@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -57,7 +57,7 @@ def test_spec_rejects_unknown_key_indicator_universe_and_disabled_short(tmp_path
 
 def test_yaml_and_python_signals_only_use_provided_history():
     spec = StrategySpec.model_validate(base_spec())
-    start = datetime(2024, 1, 2, 14, 30)
+    start = datetime(2024, 1, 2, 14, 30, tzinfo=UTC)
     history = [
         {
             "timestamp": start + timedelta(minutes=i),

@@ -3,11 +3,16 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+
+from trading_bot.strategies.indicators import build, et_date
 
 # Strategy names become file names (specs/<name>.yaml), so only a safe slug is
 # allowed: lowercase letters, digits and hyphens, starting with a letter or digit.
@@ -42,10 +47,10 @@ class Source(StrictModel):
 class Indicator(StrictModel):
     id: str
     type: str
-    params: dict = Field(default_factory=dict)
+    params: dict[str, StrictInt] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def valid_indicator(self):
+    def valid_indicator(self) -> Indicator:
         if self.type not in INDICATOR_TYPES:
             raise ValueError(f"Unsupported indicator: {self.type}")
         allowed_params = {
@@ -65,7 +70,7 @@ class Indicator(StrictModel):
                 f"Unsupported {self.type} parameters: {set(self.params) - allowed_params}"
             )
         for key, value in self.params.items():
-            if not isinstance(value, int) or value <= 0:
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{self.type}.{key} must be a positive integer")
         return self
 
@@ -76,7 +81,7 @@ class Condition(StrictModel):
     right: str | float
 
     @model_validator(mode="after")
-    def valid_operator(self):
+    def valid_operator(self) -> Condition:
         if self.operator not in OPERATORS:
             raise ValueError(f"Unsupported operator: {self.operator}")
         return self
@@ -105,10 +110,10 @@ class StrategySpec(StrictModel):
     entry: list[Condition]
     exit: Exit
     side: Literal["long", "short"]
-    params_ranges: dict | None = None
+    params_ranges: dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def validate_content(self):
+    def validate_content(self) -> StrategySpec:
         if not self.entry:
             raise ValueError("At least one entry condition is required")
         indicator_ids = [item.id for item in self.indicators]
@@ -144,137 +149,113 @@ def load_spec(path: str | Path, universe: set[str], allow_shorts: bool = False) 
     return spec
 
 
-def _indicator_value(indicator: Indicator, history: list[dict], index: int) -> float | None:
-    bars = history[: index + 1]
-    kind = indicator.type
-    params = indicator.params
-    period = int(params.get("period", 14))
-    closes = [float(bar["close"]) for bar in bars]
-    if kind in {"SMA", "EMA"}:
-        if len(closes) < period:
-            return None
-        if kind == "SMA":
-            return sum(closes[-period:]) / period
-        alpha = 2 / (period + 1)
-        value = closes[0]
-        for close in closes[1:]:
-            value = alpha * close + (1 - alpha) * value
-        return value
-    if kind == "RSI":
-        if len(closes) <= period:
-            return None
-        changes = [b - a for a, b in zip(closes[-period - 1 :], closes[-period:])]
-        gains = sum(max(change, 0) for change in changes) / period
-        losses = sum(max(-change, 0) for change in changes) / period
-        return 100.0 if losses == 0 else 100 - 100 / (1 + gains / losses)
-    if kind == "ATR":
-        if len(bars) < period:
-            return None
-        true_ranges = []
-        for i, bar in enumerate(bars[-period:]):
-            prior_close = bars[-period + i - 1]["close"] if i else bar["close"]
-            true_ranges.append(
-                max(
-                    bar["high"] - bar["low"],
-                    abs(bar["high"] - prior_close),
-                    abs(bar["low"] - prior_close),
+@dataclass(frozen=True)
+class Evaluation:
+    """The spec's decision at one bar and the indicator values it used."""
+
+    signal: bool
+    values: dict[str, float | None]
+
+
+class SignalEvaluator:
+    """Evaluates a spec one bar at a time (ROADMAP 10).
+
+    `update(bar)` takes the next bar in time order and returns the decision for
+    that bar, using only that bar and earlier ones: nothing later can reach it,
+    because later bars have not been given yet. Each bar is processed once, so a
+    whole series costs O(n). Days are New York dates (see indicators.py).
+    Fail closed: a naive or non-increasing timestamp, or a missing or
+    non-numeric field, raises.
+    """
+
+    def __init__(self, spec: StrategySpec) -> None:
+        self.spec = spec
+        self._indicators = [(item.id, build(item)) for item in spec.indicators]
+        self._previous_bar: Mapping[str, Any] | None = None
+        self._previous_values: dict[str, float | None] = {}
+        self._last_timestamp: datetime | None = None
+
+    def update(self, bar: Mapping[str, Any]) -> Evaluation:
+        timestamp = bar["timestamp"]
+        day = et_date(timestamp)
+        if self._last_timestamp is not None and timestamp <= self._last_timestamp:
+            raise ValueError("bars must be in strictly increasing time order")
+        values = {name: indicator.update(bar, day) for name, indicator in self._indicators}
+        decision = self._entry(bar, values)
+        self._previous_bar, self._previous_values = bar, values
+        self._last_timestamp = timestamp
+        return Evaluation(decision, values)
+
+    def _entry(self, bar: Mapping[str, Any], values: dict[str, float | None]) -> bool:
+        for condition in self.spec.entry:
+            left = _operand(condition.left, bar, values)
+            right = _operand(condition.right, bar, values)
+            if left is None or right is None:
+                return False
+            op = condition.operator
+            if op in {"crosses_above", "crosses_below"}:
+                if self._previous_bar is None:
+                    return False
+                prev_left = _operand(condition.left, self._previous_bar, self._previous_values)
+                prev_right = _operand(condition.right, self._previous_bar, self._previous_values)
+                if prev_left is None or prev_right is None:
+                    return False
+                passed = (
+                    prev_left <= prev_right and left > right
+                    if op == "crosses_above"
+                    else prev_left >= prev_right and left < right
                 )
-            )
-        return sum(true_ranges) / len(true_ranges)
-    if kind == "VWAP":
-        today = bars[-1]["timestamp"].date()
-        session_bars = [bar for bar in bars if bar["timestamp"].date() == today]
-        volume = sum(bar["volume"] for bar in session_bars)
-        return (
-            sum(
-                ((bar["high"] + bar["low"] + bar["close"]) / 3) * bar["volume"]
-                for bar in session_bars
-            )
-            / volume
-            if volume
-            else None
-        )
-    if kind == "VOLUME_SMA":
-        if len(bars) < period:
-            return None
-        return sum(bar["volume"] for bar in bars[-period:]) / period
-    if kind in {"OPENING_RANGE_HIGH", "OPENING_RANGE_LOW"}:
-        same_day = [bar for bar in bars if bar["timestamp"].date() == bars[-1]["timestamp"].date()]
-        opening = same_day[: int(params.get("bars", 5))]
-        if len(opening) < int(params.get("bars", 5)):
-            return None
-        return (
-            max(bar["high"] for bar in opening)
-            if kind.endswith("HIGH")
-            else min(bar["low"] for bar in opening)
-        )
-    if kind in {"PRIOR_DAY_HIGH", "PRIOR_DAY_LOW"}:
-        today = bars[-1]["timestamp"].date()
-        prior = [bar for bar in bars if bar["timestamp"].date() < today]
-        if not prior:
-            return None
-        prior_day = prior[-1]["timestamp"].date()
-        daily = [bar for bar in prior if bar["timestamp"].date() == prior_day]
-        return (
-            max(bar["high"] for bar in daily)
-            if kind.endswith("HIGH")
-            else min(bar["low"] for bar in daily)
-        )
-    return None
+            else:
+                passed = {
+                    ">": left > right,
+                    "<": left < right,
+                    ">=": left >= right,
+                    "<=": left <= right,
+                }[op]
+            if not passed:
+                return False
+        return True
 
 
-def _operand(value: str | float, bar: dict, indicators: dict[str, float | None]) -> float | None:
+def _operand(
+    value: str | float, bar: Mapping[str, Any], indicators: Mapping[str, float | None]
+) -> float | None:
     if isinstance(value, (int, float)):
         return float(value)
-    if value in bar and isinstance(bar[value], (int, float)):
-        return float(bar[value])
+    if value in bar:
+        field = bar[value]
+        if isinstance(field, bool) or not isinstance(field, (int, float)):
+            return None
+        return float(field)
     return indicators.get(value)
 
 
-def signal(spec: StrategySpec, history: list[dict]) -> bool:
-    """Evaluate only the supplied history; callers pass data through the decision bar."""
+def evaluate(spec: StrategySpec, bars: Sequence[Mapping[str, Any]]) -> list[Evaluation]:
+    """The spec's decision and indicator values at every bar, in one pass.
+    Entry i depends only on bars[: i + 1]."""
+    evaluator = SignalEvaluator(spec)
+    return [evaluator.update(bar) for bar in bars]
+
+
+def signals(spec: StrategySpec, bars: Sequence[Mapping[str, Any]]) -> list[bool]:
+    """The entry decision at every bar, in one pass."""
+    return [item.signal for item in evaluate(spec, bars)]
+
+
+def signal(spec: StrategySpec, history: Sequence[Mapping[str, Any]]) -> bool:
+    """The entry decision at the last bar of `history`. Callers pass data
+    through the decision bar only."""
     if not history:
         return False
-    current_index = len(history) - 1
-    current = history[-1]
-    values = {item.id: _indicator_value(item, history, current_index) for item in spec.indicators}
-    previous_values = (
-        {item.id: _indicator_value(item, history, current_index - 1) for item in spec.indicators}
-        if current_index
-        else {}
-    )
-    for condition in spec.entry:
-        left, right = (
-            _operand(condition.left, current, values),
-            _operand(condition.right, current, values),
-        )
-        if left is None or right is None:
-            return False
-        op = condition.operator
-        passed = {
-            ">": left > right,
-            "<": left < right,
-            ">=": left >= right,
-            "<=": left <= right,
-        }.get(op)
-        if op in {"crosses_above", "crosses_below"}:
-            prev_left = (
-                _operand(condition.left, history[current_index - 1], previous_values)
-                if current_index
-                else None
-            )
-            prev_right = (
-                _operand(condition.right, history[current_index - 1], previous_values)
-                if current_index
-                else None
-            )
-            if prev_left is None or prev_right is None:
-                return False
-            passed = (
-                prev_left <= prev_right and left > right
-                if op == "crosses_above"
-                else prev_left >= prev_right and left < right
-            )
-        if not passed:
-            return False
-    return True
+    return evaluate(spec, history)[-1].signal
+
+
+class SpecStrategy:
+    """A YAML spec as a `Strategy` (trading_bot/strategies/base.py)."""
+
+    def __init__(self, spec: StrategySpec) -> None:
+        self.spec = spec
+        self.name = spec.name
+
+    def signal(self, symbol: str, history: Sequence[Mapping[str, Any]]) -> bool:
+        return signal(self.spec, history)
