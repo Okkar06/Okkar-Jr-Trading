@@ -1,16 +1,31 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import shutil
+from datetime import date
 from pathlib import Path
+from typing import Any
 
 import yaml
 
-from trading_bot.backtest.engine import run_backtest
-from trading_bot.config.loaders import load_universe
+from trading_bot.backtest.engine import BacktestReport, run_backtest
+from trading_bot.config.loaders import (
+    BacktestConfig,
+    WalkForwardConfig,
+    load_backtest,
+    load_universe,
+)
 from trading_bot.config.settings import ROOT
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
-from trading_bot.strategies.spec_engine import STRATEGY_NAME_RE, load_spec, spec_fingerprint
+from trading_bot.market import ET
+from trading_bot.strategies.spec_engine import (
+    STRATEGY_NAME_RE,
+    StrategySpec,
+    load_spec,
+    rules_fingerprint,
+    spec_fingerprint,
+)
 
 REGISTRY = ROOT / "trading_bot/strategies/registry.yaml"
 SPECS_DIR = ROOT / "trading_bot/strategies/specs"
@@ -91,71 +106,62 @@ def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
     return registry["strategies"][spec.name]
 
 
-def validate_strategy(
-    name: str,
-    bars: list[dict],
-    *,
-    fees: FeeSchedule = ZERO_FEE_MODEL,
-    starting_equity: float = 100.0,
-) -> dict:
-    spec_path = _spec_path(name)
-    universe = set(load_universe().symbols)
-    spec = load_spec(spec_path, universe)
-    fingerprint = spec_fingerprint(spec)
-    registry = _read_registry()
-    item = registry["strategies"].get(name)
-    if item is None or item["version"] != spec.version:
-        item = {"version": spec.version, "status": "CANDIDATE", "holdout_uses": []}
-    elif item.get("content_sha256") != fingerprint:
-        item = {**item, "status": "CANDIDATE"}
-    item["content_sha256"] = fingerprint
-    if any(entry["version"] == spec.version for entry in item.get("holdout_uses", [])):
-        raise ValueError("The locked holdout has already been used for this strategy version")
-    # Refuse before running: a zero-fee result means nothing and would use up
-    # the once-per-version holdout (ROADMAP 0.8).
-    if fees.is_unconfigured:
-        raise ValueError(
-            "Validation refused: fees are not configured (every fee value is zero). "
-            "Fill in trading_bot/config/fees.yaml first."
-        )
-    trading_dates = sorted({bar["timestamp"].date() for bar in bars})
-    reasons = []
-    if len(trading_dates) < 5:
-        raise ValueError(
-            "At least five distinct trading dates are required for an isolated holdout"
-        )
-    split = max(1, int(len(trading_dates) * 0.8))
-    train_dates, holdout_dates = set(trading_dates[:split]), set(trading_dates[split:])
-    train_bars = [bar for bar in bars if bar["timestamp"].date() in train_dates]
-    holdout_bars = [bar for bar in bars if bar["timestamp"].date() in holdout_dates]
-    report = run_backtest(spec, train_bars, starting_equity=starting_equity, fees=fees)
-    holdout_report = run_backtest(spec, holdout_bars, starting_equity=starting_equity, fees=fees)
-    if report.trades < 50:
-        reasons.append("fewer than 50 trades")
-    if report.net_return_pct <= 0:
-        reasons.append("net return after fees is not positive")
-    if report.fee_skipped_pct > 50:
-        reasons.append("most trades were skipped for fees")
-    if report.net_return_pct > 0 and holdout_report.net_return_pct <= 0:
-        reasons.append("results collapse out-of-sample on the locked holdout")
+MIN_TRADING_DATES = 5
 
-    train_date_list = sorted(train_dates)
-    fold_size = max(1, len(train_date_list) // 3)
-    walk_forward = []
-    for offset in range(0, len(train_date_list), fold_size):
-        fold_dates = set(train_date_list[offset : offset + fold_size])
-        fold_bars = [bar for bar in train_bars if bar["timestamp"].date() in fold_dates]
-        if fold_bars:
-            fold_report = run_backtest(spec, fold_bars, starting_equity=starting_equity, fees=fees)
-            walk_forward.append(
-                {
-                    "dates": len(fold_dates),
-                    "net_return_pct": fold_report.net_return_pct,
-                    "trades": fold_report.trades,
-                }
-            )
 
-    robustness = []
+def _et_date(bar: dict) -> date:
+    return bar["timestamp"].astimezone(ET).date()
+
+
+def _bars_on(bars: list[dict], dates: set[date]) -> list[dict]:
+    return [bar for bar in bars if _et_date(bar) in dates]
+
+
+def _data_fingerprint(bars: list[dict]) -> str:
+    """SHA-256 of the holdout bars (timestamps and OHLCV), recorded with the
+    holdout use so the exact data that was spent is on file."""
+    digest = hashlib.sha256()
+    for bar in bars:
+        digest.update(
+            "|".join(
+                str(bar[key]) for key in ("timestamp", "open", "high", "low", "close", "volume")
+            ).encode("utf-8")
+        )
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _holdout_used(item: dict, version: str, fingerprint: str, rules: str) -> bool:
+    """The holdout is spent once per set of trading rules: a use with the same
+    rules hash, the same full content hash, or (older records) the same
+    version refuses. Bumping only the version does not free it."""
+    return any(
+        use.get("rules_sha256") == rules
+        or use.get("content_sha256") == fingerprint
+        or use.get("version") == version
+        for use in item.get("holdout_uses", [])
+    )
+
+
+def walk_forward_windows(
+    dates: list[date], config: WalkForwardConfig
+) -> list[tuple[list[date], list[date]]]:
+    """Rolling (train, test) windows over sorted dates: `train_days` followed
+    by `test_days`, moving forward `step_days` each time. Only complete
+    windows; the test dates of a window never come before its train dates."""
+    windows = []
+    start = 0
+    size = config.train_days + config.test_days
+    while start + size <= len(dates):
+        train = dates[start : start + config.train_days]
+        test = dates[start + config.train_days : start + size]
+        windows.append((train, test))
+        start += config.step_days
+    return windows
+
+
+def _robustness_variants(spec: StrategySpec) -> list[tuple[str, str, object, StrategySpec]]:
+    variants = []
     for indicator_id, parameters in (spec.params_ranges or {}).items():
         if not isinstance(parameters, dict):
             continue
@@ -172,27 +178,136 @@ def validate_strategy(
                 continue
             for value in values:
                 variant = spec.model_copy(deep=True)
-                matched = False
                 for indicator in variant.indicators:
                     if indicator.id == indicator_id:
                         indicator.params[parameter] = value
-                        matched = True
+                        variants.append((indicator_id, parameter, value, variant))
                         break
-                if matched:
-                    variant_report = run_backtest(
-                        variant, train_bars, starting_equity=starting_equity, fees=fees
-                    )
-                    robustness.append(
-                        {
-                            "indicator": indicator_id,
-                            "parameter": parameter,
-                            "value": value,
-                            "net_return_pct": variant_report.net_return_pct,
-                        }
-                    )
+    return variants
+
+
+def validate_strategy(
+    name: str,
+    bars: list[dict],
+    *,
+    fees: FeeSchedule = ZERO_FEE_MODEL,
+    starting_equity: float = 100.0,
+    config: BacktestConfig | None = None,
+) -> dict:
+    """Validate a stored spec (ROADMAP 11). Dates are New York trading dates.
+
+    - The last `holdout_fraction` of the dates is the locked holdout: run once
+      per set of trading rules (rules hash; a version bump alone does not free
+      it), and recorded with its dates and a fingerprint of the data.
+    - Walk-forward: rolling train/test windows over the dates before the
+      holdout. The spec has no fitted parameters, so each test window is an
+      out-of-sample result. Every parameter variant runs on every window too.
+    - Every backtest runs through the paper execution path (backtest/engine.py).
+    A strategy passes only if no rejection reason applies; the bot never
+    promotes it further (only the human approves paper or live).
+    """
+    config = config or load_backtest()
+    spec_path = _spec_path(name)
+    universe = set(load_universe().symbols)
+    spec = load_spec(spec_path, universe)
+    fingerprint = spec_fingerprint(spec)
+    rules = rules_fingerprint(spec)
+    registry = _read_registry()
+    item = registry["strategies"].get(name)
+    if item is None or item["version"] != spec.version:
+        item = {
+            "version": spec.version,
+            "status": "CANDIDATE",
+            "holdout_uses": (item or {}).get("holdout_uses", []),
+        }
+    elif item.get("content_sha256") != fingerprint:
+        item = {**item, "status": "CANDIDATE"}
+    item["content_sha256"] = fingerprint
+    if _holdout_used(item, spec.version, fingerprint, rules):
+        raise ValueError(
+            "The locked holdout has already been used for this strategy version or content"
+        )
+    # Refuse before running: a zero-fee result means nothing and would use up
+    # the once-per-version holdout (ROADMAP 0.8).
+    if fees.is_unconfigured:
+        raise ValueError(
+            "Validation refused: fees are not configured (every fee value is zero). "
+            "Fill in trading_bot/config/fees.yaml first."
+        )
+    trading_dates = sorted({_et_date(bar) for bar in bars})
+    if len(trading_dates) < MIN_TRADING_DATES:
+        raise ValueError(
+            "At least five distinct trading dates are required for an isolated holdout"
+        )
+    split = max(1, int(len(trading_dates) * (1 - config.holdout_fraction)))
+    train_list, holdout_list = trading_dates[:split], trading_dates[split:]
+    train_bars = _bars_on(bars, set(train_list))
+    holdout_bars = _bars_on(bars, set(holdout_list))
+
+    def backtest(strategy: StrategySpec, dates: list[date]) -> BacktestReport:
+        return run_backtest(
+            strategy, _bars_on(train_bars, set(dates)), starting_equity=starting_equity, fees=fees
+        )
+
+    reasons = []
+    report = run_backtest(spec, train_bars, starting_equity=starting_equity, fees=fees)
+    holdout_report = run_backtest(spec, holdout_bars, starting_equity=starting_equity, fees=fees)
+    if report.trades < config.min_trades:
+        reasons.append(f"fewer than {config.min_trades} trades")
+    if report.net_return_pct <= 0:
+        reasons.append("net return after fees is not positive")
+    if report.fee_skipped_pct > config.max_fee_skipped_pct:
+        reasons.append("most trades were skipped for fees")
+    if report.net_return_pct > 0 and holdout_report.net_return_pct <= 0:
+        reasons.append("results collapse out-of-sample on the locked holdout")
+
+    windows = walk_forward_windows(train_list, config.walk_forward)
+    walk_forward: list[dict[str, Any]] = []
+    for train, test in windows:
+        train_report, test_report = backtest(spec, train), backtest(spec, test)
+        walk_forward.append(
+            {
+                "train_start": str(train[0]),
+                "train_end": str(train[-1]),
+                "test_start": str(test[0]),
+                "test_end": str(test[-1]),
+                "train_net_return_pct": train_report.net_return_pct,
+                "test_net_return_pct": test_report.net_return_pct,
+                "test_trades": test_report.trades,
+            }
+        )
+    needed = config.walk_forward.train_days + config.walk_forward.test_days
+    if not windows:
+        reasons.append(
+            f"not enough dates for a walk-forward window ({needed} needed before the holdout)"
+        )
+    else:
+        profitable = sum(window["test_net_return_pct"] > 0 for window in walk_forward)
+        if profitable < config.walk_forward.min_profitable_test_windows * len(windows):
+            reasons.append(
+                f"only {profitable} of {len(windows)} walk-forward test windows "
+                "are profitable after fees"
+            )
+
+    robustness: list[dict[str, Any]] = []
+    for indicator_id, parameter, value, variant in _robustness_variants(spec):
+        variant_report = run_backtest(
+            variant, train_bars, starting_equity=starting_equity, fees=fees
+        )
+        robustness.append(
+            {
+                "indicator": indicator_id,
+                "parameter": parameter,
+                "value": value,
+                "net_return_pct": variant_report.net_return_pct,
+                "test_window_net_return_pct": [
+                    backtest(variant, test).net_return_pct for _, test in windows
+                ],
+            }
+        )
     if (
         len(robustness) >= 2
-        and sum(item["net_return_pct"] > 0 for item in robustness) < len(robustness) / 2
+        and sum(entry["net_return_pct"] > 0 for entry in robustness) < len(robustness) / 2
     ):
         reasons.append("profit appears only in a narrow parameter range")
     status = "REJECTED" if reasons else "BACKTEST_PASS"
@@ -202,8 +317,11 @@ def validate_strategy(
     item.setdefault("holdout_uses", []).append(
         {
             "version": spec.version,
-            "period_start": str(min(holdout_dates)),
-            "period_end": str(max(holdout_dates)),
+            "content_sha256": fingerprint,
+            "rules_sha256": rules,
+            "period_start": str(holdout_list[0]),
+            "period_end": str(holdout_list[-1]),
+            "data_sha256": _data_fingerprint(holdout_bars),
         }
     )
     registry["strategies"][name] = item

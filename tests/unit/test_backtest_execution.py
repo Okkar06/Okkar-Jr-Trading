@@ -50,11 +50,13 @@ def bar(minute, close, day=3):
 
 
 def test_backtest_blocks_last_entry_window_and_flattens_intraday():
-    late_bars = [bar(359, 10), bar(360, 10), bar(361, 12), bar(362, 12)]
-    assert run_backtest(spec(), late_bars).trades == 0
+    late_bars = [bar(359, 10), bar(360, 10), bar(361, 10.2), bar(362, 10.2)]
+    late = run_backtest(spec(), late_bars)
+    assert late.trades == 0
+    assert late.skipped_by_reason == {"entry blocked by intraday time window": 1}
 
-    intraday_bars = [bar(0, 10), bar(1, 10), bar(2, 12), bar(3, 10)]
-    intraday_bars.extend(bar(minute, 12) for minute in range(4, 381))
+    intraday_bars = [bar(minute, 10) for minute in range(5)]
+    intraday_bars.extend(bar(minute, 10.2) for minute in range(5, 381))
     result = run_backtest(spec(), intraday_bars, starting_equity=1000, fees=FeeModel())
     assert result.trades == 1
     assert result.trades_detail[0]["exit_time"].endswith("15:50:00-05:00")

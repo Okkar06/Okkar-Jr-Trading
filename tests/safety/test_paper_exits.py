@@ -288,8 +288,14 @@ SCENARIOS: dict[str, tuple[float | None, list[tuple[float, float, float, float]]
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_paper_and_backtest_exit_at_the_same_price(name: str) -> None:
     trailing, after_entry, reason = SCENARIOS[name]
-    # Signal on minute 2 (close 11 > SMA 10.5), entry at minute 3's open.
-    lead = [ohlc(10, 10.1, 9.9, 10, 0), ohlc(10, 10.1, 9.9, 10, 1), ohlc(11, 11.1, 10.9, 11, 2)]
+    # Signal on minute 2 (close 10.2 > SMA 10.1), entry at minute 3's open.
+    # The signal bar rises 2% (CALM_TREND), not 10% (JUMPY), so the regime rule
+    # allows the entry (ROADMAP 11; new data approved by the human 2026-12-11).
+    lead = [
+        ohlc(10, 10.1, 9.9, 10, 0),
+        ohlc(10, 10.1, 9.9, 10, 1),
+        ohlc(10.2, 10.3, 10.1, 10.2, 2),
+    ]
     bars = lead + [ohlc(*prices, minute=3 + k) for k, prices in enumerate(after_entry)]
     report = run_backtest(
         trailing_spec(trailing),
