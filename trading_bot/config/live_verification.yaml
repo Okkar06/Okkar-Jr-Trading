@@ -1,0 +1,14 @@
+# LIVE ORDER LOCK (ROADMAP 20). Real-money orders stay refused until EVERY
+# item below is true AND verified_by / verified_on are filled in. Only the
+# human edits this file, after checking each item on the real Tiger account
+# (see docs/DEPLOYMENT.md, "Before live trading"). The bot only reads it.
+verified_by: ""
+verified_on: ""        # YYYY-MM-DD
+items:
+  bar_time: false                   # TIGER_BAR_TIME matches Tiger's bars
+  account_status: false             # your live account reports Funded/Open
+  whole_share_market_orders: false  # US stock MKT DAY orders, whole shares, accepted
+  order_status_fields: false        # get_order status/filled/avg_fill_price behave as coded
+  user_mark_accepted: false         # the "okj-..." client order id in user_mark is accepted
+  fees_match: false                 # fees.yaml matches the charges on a real fill
+  settlement_and_day_trading: false # same-day reuse of proceeds and day-trade limits checked
