@@ -1,0 +1,18 @@
+# Advisory LLM news check (ROADMAP 15). Read by trading_bot/ai/client.py
+# through LLMConfig. The LLM can only advise SKIP for a symbol; plain code
+# decides every trade. Base URLs must be HTTPS on an allowlisted host
+# (trading_bot/config/loaders.py: ALLOWED_LLM_HOSTS).
+providers:
+  openai:
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini"
+  xai:
+    base_url: "https://api.x.ai/v1"
+    model: "grok-2-latest"
+timeout_seconds: 10
+# Untrusted input limits: at most this many headlines per symbol, each cut to
+# this many characters (control characters removed) before the LLM sees them.
+max_headlines: 10
+max_headline_chars: 300
+# Longer reasons in the LLM's answer make it invalid (= SKIP).
+max_reason_chars: 500
