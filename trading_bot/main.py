@@ -15,7 +15,7 @@ from trading_bot.clock import FakeClock, SystemClock
 from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings
 from trading_bot.data.csv_source import CSVDataSource
-from trading_bot.execution.tiger import TigerBroker
+from trading_bot.execution.tiger import TigerAccountError, TigerBroker, TigerConfigError
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import (
     REGISTRY,
@@ -121,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
     dashboard.add_argument("--state-dir", default="data", help="the paper session's state folder")
     dashboard.add_argument("--stage", default="Stage 1", help="stage name to show")
     dashboard.add_argument("--port", type=int, default=8501)
+    check = sub.add_parser(
+        "check-account", help="read-only: check the Tiger account matches the mode"
+    )
+    check.add_argument("--mode", choices=["paper", "live"], default="paper")
     review = sub.add_parser("review", help="end-of-day review of a paper session")
     review.add_argument("--date", help="New York date YYYY-MM-DD (default: today)")
     review.add_argument("--state-dir", default="data", help="the paper session's state folder")
@@ -226,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["result"] == "PASS" else 1
     if args.command == "dashboard":
         return _dashboard(args)
+    if args.command == "check-account":
+        return _check_account(args.mode)
     if args.command == "review":
         try:
             day = (
@@ -247,7 +253,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "live":
         if not settings.live_trading or not args.confirm_live:
             raise RuntimeError("Live mode requires LIVE_TRADING=true and --confirm-live")
-        TigerBroker(settings.live_trading, args.confirm_live).require_live_guards()
+        # The account must be a live Tiger account in an active state (ROADMAP 19)
+        # before anything else; order placement itself stays disabled (item 20).
+        TigerBroker.connect(settings, "live", confirm_live=args.confirm_live).require_live_guards()
     active = eligible_strategies(args.command)
     if not active:
         raise RuntimeError(
@@ -259,6 +267,37 @@ def main(argv: list[str] | None = None) -> int:
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
     )
+
+
+def _check_account(mode: str) -> int:
+    """Read-only: connect, check the account type and status, show a summary.
+    Live is checked read-only too; it never needs LIVE_TRADING for this."""
+    settings = Settings.from_env()
+    try:
+        broker = TigerBroker.connect(
+            settings, "live" if mode == "live" else "paper", read_only=True
+        )
+        summary = broker.account_summary()
+        positions = broker.positions()
+    except (TigerAccountError, TigerConfigError, NotImplementedError) as error:
+        print(f"Refused: {error}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "mode": mode,
+                "account": "****" + summary.account[-4:],
+                "status": "ok",
+                "net_liquidation": summary.net_liquidation,
+                "cash": summary.cash,
+                "buying_power": summary.buying_power,
+                "currency": summary.currency,
+                "positions": positions,
+            },
+            indent=2,
+        )
+    )
+    return 0
 
 
 DASHBOARD_APP = Path(__file__).parent / "dashboard" / "app.py"

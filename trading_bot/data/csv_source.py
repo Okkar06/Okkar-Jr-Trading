@@ -70,13 +70,19 @@ def _parse_row(row: dict[str, str], symbol: str | None, line: int) -> dict[str, 
         raise ValueError(f"CSV line {line}: unparseable value ({error})") from error
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("CSV timestamps must include a timezone offset")
+    check_ohlcv(values, "CSV")
+    return {"timestamp": timestamp, "symbol": symbol, **values}
+
+
+def check_ohlcv(values: dict[str, float], source: str) -> None:
+    """The shared bar rules (CSV and Tiger bars): finite, positive prices,
+    non-negative volume, and high/low bounding open and close."""
     if not all(isfinite(value) for value in values.values()):
-        raise ValueError("CSV bars must contain finite values")
+        raise ValueError(f"{source} bars must contain finite values")
     if (
         min(values["open"], values["high"], values["low"], values["close"]) <= 0
         or values["volume"] < 0
         or values["low"] > min(values["open"], values["close"])
         or values["high"] < max(values["open"], values["close"])
     ):
-        raise ValueError("CSV bar OHLCV values are inconsistent")
-    return {"timestamp": timestamp, "symbol": symbol, **values}
+        raise ValueError(f"{source} bar OHLCV values are inconsistent")
