@@ -88,12 +88,22 @@ def test_paper_and_live_strategy_approval_threshold(tmp_path, monkeypatch):
         yaml.safe_dump(
             {
                 "strategies": {
+                    # Since ROADMAP 12 the registry schema requires a version.
                     "candidate": {
+                        "version": "1",
                         "status": "CANDIDATE",
                         "content_sha256": fingerprints["candidate"],
                     },
-                    "paper": {"status": "PAPER_APPROVED", "content_sha256": fingerprints["paper"]},
-                    "live": {"status": "LIVE_APPROVED", "content_sha256": fingerprints["live"]},
+                    "paper": {
+                        "version": "1",
+                        "status": "PAPER_APPROVED",
+                        "content_sha256": fingerprints["paper"],
+                    },
+                    "live": {
+                        "version": "1",
+                        "status": "LIVE_APPROVED",
+                        "content_sha256": fingerprints["live"],
+                    },
                 }
             }
         )

@@ -6,11 +6,18 @@ import sys
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.config.loaders import load_universe
-from trading_bot.config.settings import ROOT, Settings, load_yaml
+from trading_bot.config.settings import ROOT, Settings
 from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeSchedule, TigerFeeModel
-from trading_bot.intake.pipeline import eligible_strategies, import_strategy, validate_strategy
+from trading_bot.intake.pipeline import (
+    REGISTRY,
+    eligible_strategies,
+    import_strategy,
+    validate_strategy,
+)
+from trading_bot.intake.registry import RegistryError
+from trading_bot.intake.registry import read as read_registry
 from trading_bot.review.report import write_review
 from trading_bot.risk.engine import RiskEngine
 from trading_bot.risk.state import RiskStateStore
@@ -109,8 +116,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "reset-kill-switch":
         return _reset_kill_switch(args.confirm)
     if args.command == "list-strategies":
-        registry = load_yaml(ROOT / "trading_bot/strategies/registry.yaml")
-        for name, item in registry.get("strategies", {}).items():
+        try:
+            registry = read_registry(REGISTRY)
+        except RegistryError as error:
+            print(f"Refused: {error}", file=sys.stderr)
+            return 2
+        for name, item in registry["strategies"].items():
             print(f"{name}: {item['version']} {item['status']}")
         return 0
     if args.command in {"backtest", "validate-strategy"}:

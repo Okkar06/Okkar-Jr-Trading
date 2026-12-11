@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import logging
 import shutil
@@ -18,6 +19,8 @@ from trading_bot.config.loaders import (
 )
 from trading_bot.config.settings import ROOT
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
+from trading_bot.intake import registry as registry_file
+from trading_bot.intake.registry import RegistryError, Status
 from trading_bot.market import ET
 from trading_bot.strategies.spec_engine import (
     STRATEGY_NAME_RE,
@@ -67,13 +70,15 @@ def _approved_content_matches(name: object, entry: dict, universe: set[str]) -> 
 
 
 def _read_registry() -> dict:
-    with REGISTRY.open(encoding="utf-8") as file:
-        return yaml.safe_load(file) or {"strategies": {}}
+    """The validated registry (trading_bot/intake/registry.py). Raises
+    RegistryError if the file cannot be trusted."""
+    return registry_file.read(REGISTRY)
 
 
-def _write_registry(registry: dict) -> None:
+def _write_registry(registry: dict, before: dict) -> None:
+    """Write after validation; refuses to create or change an approval."""
     REGISTRY.parent.mkdir(parents=True, exist_ok=True)
-    REGISTRY.write_text(yaml.safe_dump(registry, sort_keys=False), encoding="utf-8")
+    registry_file.write(REGISTRY, before, registry)
 
 
 def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
@@ -85,12 +90,15 @@ def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
     if not (target.exists() and Path(path).resolve() == target.resolve()):
         shutil.copyfile(path, target)
     registry = _read_registry()
+    before = copy.deepcopy(registry)
     existing = registry["strategies"].get(spec.name)
     if existing is None or existing.get("version") != spec.version:
         registry["strategies"][spec.name] = {
             "version": spec.version,
             "status": "CANDIDATE",
-            "holdout_uses": [],
+            # Every earlier holdout use stays on record: a new version with the
+            # same rules may not run the locked holdout again (ROADMAP 11/12).
+            "holdout_uses": (existing or {}).get("holdout_uses", []),
             "reason": "Imported; validation required.",
             "content_sha256": fingerprint,
         }
@@ -102,7 +110,7 @@ def import_strategy(path: str | Path, allow_shorts: bool = False) -> dict:
             reason="Spec content changed without a version bump; bump the version to re-validate.",
             content_sha256=fingerprint,
         )
-    _write_registry(registry)
+    _write_registry(registry, before)
     return registry["strategies"][spec.name]
 
 
@@ -213,6 +221,7 @@ def validate_strategy(
     fingerprint = spec_fingerprint(spec)
     rules = rules_fingerprint(spec)
     registry = _read_registry()
+    before = copy.deepcopy(registry)
     item = registry["strategies"].get(name)
     if item is None or item["version"] != spec.version:
         item = {
@@ -325,7 +334,7 @@ def validate_strategy(
         }
     )
     registry["strategies"][name] = item
-    _write_registry(registry)
+    _write_registry(registry, before)
     return {
         "status": status,
         "reasons": reasons,
@@ -337,8 +346,17 @@ def validate_strategy(
 
 
 def eligible_strategies(mode: str) -> list[str]:
-    threshold = {"paper": {"PAPER_APPROVED", "LIVE_APPROVED"}, "live": {"LIVE_APPROVED"}}
-    registry = _read_registry()
+    """Strategies the human approved for `mode` whose spec file still has the
+    approved content. Fail closed: an invalid registry makes none eligible."""
+    threshold = {
+        "paper": {Status.PAPER_APPROVED, Status.LIVE_APPROVED},
+        "live": {Status.LIVE_APPROVED},
+    }
+    try:
+        registry = _read_registry()
+    except RegistryError as error:
+        _log.error("Strategy registry refused (%s); no strategy is eligible", error)
+        return []
     universe = set(load_universe().symbols)
     return [
         name
