@@ -16,9 +16,14 @@ Audit of the first draft: docs/AUDIT.md.
 6. ALLOW_SHORTS=false. All P&L is net of fees.
 7. Never invent tigeropen methods. Verify or leave TODO(verify tigeropen).
 8. Never read .env or key files, never use real credentials, never run live mode.
-9. Commit and push only feature branches, and only after every check passes.
-   Never commit or push to main, never merge, never force-push, never
-   --no-verify. The human merges PRs once CI (`checks` + `secrets`) is green.
+9. Commit and push feature branches only after every check passes. Since
+   2026-12-11 (human decision) Claude may merge a finished feature branch
+   into main itself: merge commit only (`git merge --no-ff`), only after every
+   check (the same commands as CI `checks` + `secrets`) passes on the merged
+   result, then push main. If CI on main fails, fix forward on a new branch at
+   once and tell the human. Never commit directly to main, never force-push,
+   never rewrite history, never --no-verify. SAFETY plans still need the
+   human's approval before coding.
 10. Never weaken or delete a safety test. If one seems wrong, ask the human.
 
 Priority when rules conflict: trading safety > security > PLAN.md > everything
@@ -60,6 +65,6 @@ gitignored and never committed.
 ## Workflow per feature
 branch -> plan (SAFETY items: wait for the human's OK) -> tests first ->
 implement -> all checks -> update docs/graph -> handoff file -> commit ->
-push branch -> tell the human it is ready to merge. Stack the next branch on
-the previous one if it is not merged yet. (Since ROADMAP 0.8; Copilot is no
+push branch -> merge into main (red line 9) -> tell the human. Stack the next
+branch on the previous one if it is not merged yet. (Since ROADMAP 0.8; Copilot is no
 longer part of the loop.)
