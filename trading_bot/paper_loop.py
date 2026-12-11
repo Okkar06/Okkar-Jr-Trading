@@ -29,6 +29,9 @@ Fail closed:
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
@@ -51,6 +54,7 @@ from trading_bot.strategies.levels import plan_entry
 from trading_bot.strategies.spec_engine import SignalEvaluator, StrategySpec
 
 _SETTINGS = Settings()
+_log = logging.getLogger("trading_bot.paper_loop")
 _LIMITS = load_risk_limits()
 
 TIMEFRAMES = {
@@ -137,6 +141,7 @@ class PaperLoop:
         alert: Callable[[str], None] | None = None,
         data_stale_seconds: float = _LIMITS.data_stale_seconds,
         flatten_at: time = _SETTINGS.flatten_time,
+        heartbeat_path: Path | None = None,
     ) -> None:
         if not specs:
             raise ValueError("the paper loop needs at least one approved strategy")
@@ -170,6 +175,8 @@ class PaperLoop:
         self.pending: dict[str, _Pending] = {}
         self.day: date | None = None
         self.trading_today = False
+        self.heartbeat_path = heartbeat_path
+        self.last_bar: datetime | None = None
 
     # --- Session -------------------------------------------------------------------------
 
@@ -202,7 +209,28 @@ class PaperLoop:
         bars = self.feed.new_bars(now)
         for symbol, bar in bars:
             self.on_bar(symbol, bar, now)
+            self.last_bar = bar["timestamp"]
+        if bars:
+            self._heartbeat(now)
         return len(bars)
+
+    def _heartbeat(self, now: datetime) -> None:
+        """Record the last bar the loop handled (written when bars arrive), so
+        the dashboard can show data freshness. A failed write is only logged:
+        it must never stop the session."""
+        if self.heartbeat_path is None:
+            return
+        payload = {
+            "checked_at": now.isoformat(),
+            "last_bar": self.last_bar.isoformat() if self.last_bar else None,
+        }
+        # A freshness hint, not trusted state: replace in one step, no fsync.
+        temp = self.heartbeat_path.with_suffix(".tmp")
+        try:
+            temp.write_text(json.dumps(payload), encoding="utf-8")
+            os.replace(temp, self.heartbeat_path)
+        except OSError as error:
+            _log.warning("Heartbeat not written (%s)", type(error).__name__)
 
     # --- One bar ---------------------------------------------------------------------------
 
@@ -441,4 +469,5 @@ def build_paper_loop(
         news=news,
         alert=alert,
         flatten_at=settings.flatten_time,
+        heartbeat_path=state_dir / "heartbeat.json",
     )

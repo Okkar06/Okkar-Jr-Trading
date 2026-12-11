@@ -34,7 +34,7 @@ jobs:
           # Upgrade the interpreter's bundled setuptools too; the old copy that
           # ships with Python 3.11 has known CVEs and would fail pip-audit.
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install -e ".[dev,data,ai,broker,schedule]"
+          python -m pip install -e ".[dev,data,ai,broker,schedule,dashboard]"
 
       - name: Ruff lint
         run: ruff check .

@@ -26,6 +26,17 @@
 
 `trading-bot review [--date YYYY-MM-DD] [--state-dir data] [--json]` builds the review for one New York date from the session's own records (`trading_bot/review/report.py`). The decision log gives the fills (each entry FILL paired with the next EXIT of the symbol, with bar times, exact prices and both fees), skips counted by reason, and alerts. The saved paper account and risk state give open positions and the kill switch, and cross-check today's P&L against the log; a mismatch, an unreadable log line or an entry without an exit is listed under "What went wrong". Money is net of fees, shown with explicit +/- signs; times are ET. The review only reads.
 
+# Dashboard
+
+`trading-bot dashboard [--state-dir data] [--stage "Stage 1"] [--port 8501]` starts a local Streamlit page (`trading_bot/dashboard/app.py`), launched with fixed flags: `--server.address 127.0.0.1` and `--browser.gatherUsageStats false`. `.streamlit/config.toml` sets the same values plus XSRF protection. Exposing it beyond this machine would need authentication in front of it; don't change the address. The page renders `build_view` (`dashboard/view.py`), a pure view model built from the session's files:
+- the mode (LIVE shown in the reserved color only) and the stage;
+- the status (running, kill switch active, no recent activity, market closed);
+- data freshness from the paper loop's `heartbeat.json` (stale is shown, not hidden);
+- today's net P&L after fees against the daily loss limit, fees today, and drawdown against the maximum;
+- open positions, the recent decisions with reasons, alerts, and a net-of-fees P&L line.
+
+The only control is "Stop trading now" behind a confirmation checkbox: it turns the kill switch on (the reason is recorded), and once it is on the page offers no way to turn it off. Untrusted text (reasons, symbols) is shown in tables, never as markdown or HTML.
+
 # Alerts and remote commands
 
 `trading_bot/alerts/telegram.py` sends alerts prefixed `[PAPER]` or `[LIVE]` to the one configured chat (`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, both `SecretStr`; without both, Telegram is off). `TelegramNotifier.send` is the `alert` callable for the executor and the paper loop. `TelegramCommands.poll`, run by `run_session` before each step through `on_poll`, answers that chat only, and only two commands:

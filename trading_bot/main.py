@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+
+# subprocess only launches the local dashboard, with a fixed argv and no shell.
+import subprocess  # nosec B404
 import sys
 from datetime import date
 from pathlib import Path
@@ -113,6 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="HUMAN ACTION: turn the persisted kill switch off (requires --confirm)",
     )
     reset.add_argument("--confirm", action="store_true")
+    dashboard = sub.add_parser("dashboard", help="local read-only dashboard (127.0.0.1)")
+    dashboard.add_argument("--state-dir", default="data", help="the paper session's state folder")
+    dashboard.add_argument("--stage", default="Stage 1", help="stage name to show")
+    dashboard.add_argument("--port", type=int, default=8501)
     review = sub.add_parser("review", help="end-of-day review of a paper session")
     review.add_argument("--date", help="New York date YYYY-MM-DD (default: today)")
     review.add_argument("--state-dir", default="data", help="the paper session's state folder")
@@ -216,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(json.dumps(result, indent=2, default=str))
         return 0 if result["result"] == "PASS" else 1
+    if args.command == "dashboard":
+        return _dashboard(args)
     if args.command == "review":
         try:
             day = (
@@ -249,6 +259,48 @@ def main(argv: list[str] | None = None) -> int:
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
     )
+
+
+DASHBOARD_APP = Path(__file__).parent / "dashboard" / "app.py"
+
+
+def dashboard_command(port: int) -> list[str]:
+    """The Streamlit command line: local address and no telemetry are always
+    passed as flags, so they hold whatever the working folder is."""
+    if not 1024 <= port <= 65535:
+        raise ValueError("port must be between 1024 and 65535")
+    return [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(DASHBOARD_APP),
+        "--server.address",
+        "127.0.0.1",
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "true",
+        "--browser.gatherUsageStats",
+        "false",
+    ]
+
+
+def _dashboard(args: argparse.Namespace) -> int:
+    try:
+        command = dashboard_command(args.port)
+    except ValueError as error:
+        print(f"Refused: {error}", file=sys.stderr)
+        return 2
+    settings = Settings.from_env()
+    env = {
+        **os.environ,
+        "OKJ_STATE_DIR": str(Path(args.state_dir)),
+        "OKJ_STAGE": args.stage,
+        "OKJ_MODE": "LIVE" if settings.live_trading else "PAPER",
+    }
+    print(f"Dashboard on http://127.0.0.1:{args.port} (local only). Ctrl+C to stop.")
+    return subprocess.run(command, env=env, check=False).returncode
 
 
 def _paper_replay(args: argparse.Namespace, active: list[str], settings: Settings) -> int:
