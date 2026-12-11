@@ -2,8 +2,8 @@
 
 Since ROADMAP 0.8 (2026-12-08), Copilot is **not part of this repo's
 workflow**. Claude Code writes, tests, commits and pushes feature branches;
-the human (the only developer) merges them once CI (`checks` and `secrets`)
-passes. The handoff files in docs/handoff/ are the record of each change.
+since 2026-12-11 it also merges them into main itself, after every check
+(the same as CI `checks` and `secrets`) passes. The handoff files in docs/handoff/ are the record of each change.
 
 If you are asked about this repo anyway:
 - Do not commit, push, merge or edit files unless the human explicitly asks
