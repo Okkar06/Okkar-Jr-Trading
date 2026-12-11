@@ -54,6 +54,15 @@ def to_decimal(value: float | Decimal | str) -> Decimal:
     return result
 
 
+class PaperStateSaveError(RuntimeError):
+    """An order filled but the paper state could not be saved. `fill` is the
+    completed fill; the caller must treat the order as executed."""
+
+    def __init__(self, fill: dict[str, Any], error: BaseException) -> None:
+        super().__init__(f"paper state could not be saved after a fill ({type(error).__name__})")
+        self.fill = fill
+
+
 @dataclass
 class Position:
     quantity: float
@@ -207,8 +216,14 @@ class PaperBroker:
             trailing_distance=approved.trailing_distance,
         )
         self._executed.add(approved.decision_id)
-        self._persist()
-        return {**result, "decision_id": approved.decision_id, "client_order_id": order_id}
+        filled = {**result, "decision_id": approved.decision_id, "client_order_id": order_id}
+        try:
+            self._persist()
+        except Exception as error:
+            # The fill happened; only the save failed. Say so, with the fill,
+            # so the caller keeps its records right and stops new entries.
+            raise PaperStateSaveError(filled, error) from error
+        return filled
 
     def _fill(
         self,

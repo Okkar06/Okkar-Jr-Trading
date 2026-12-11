@@ -8,7 +8,7 @@ from trading_bot.config.loaders import load_risk_limits
 from trading_bot.config.settings import Settings
 from trading_bot.execution.exits import exit_trigger, ratchet_trailing_stop
 from trading_bot.execution.flatten import FlattenError, close_all, send_alert
-from trading_bot.execution.paper import PaperBroker
+from trading_bot.execution.paper import PaperBroker, PaperStateSaveError
 from trading_bot.fees import FeeSchedule
 from trading_bot.logging_setup import DecisionLogger
 from trading_bot.market import ET, flatten_due
@@ -95,6 +95,13 @@ class TradeExecutor:
             self._reject(symbol, "maximum drawdown kill switch", {})
             return None
         self.risk.start_trading_day(when.astimezone(ET).date().isoformat())
+        # The regime rule runs before sizing, so a refusal is logged with its
+        # real reason (a CRASH size factor of 0 used to show up as "size zero").
+        # assess_entry checks it again; this only moves the refusal earlier.
+        refusal = self.risk.regime_refusal(regime, allowed_regimes)
+        if refusal is not None:
+            self._reject(symbol, refusal, {"regime": regime})
+            return None
         if self.trades_today >= self.max_trades_per_day:
             self._reject(symbol, "maximum trades per day reached", {})
             return None
@@ -167,7 +174,11 @@ class TradeExecutor:
             return None
         try:
             result = self.broker.execute(order, entry_price)
-        # Fail closed: any broker error means no position and a logged reason.
+        except PaperStateSaveError as error:
+            # Filled, but not saved: keep the fill, block new entries, alert.
+            result = error.fill
+            self._save_failed(symbol, error)
+        # Fail closed: any other broker error means no position and a logged reason.
         except Exception as error:  # noqa: BLE001
             self._reject(
                 symbol, f"order submission failed ({type(error).__name__})", {"quantity": quantity}
@@ -248,7 +259,22 @@ class TradeExecutor:
         order = self.risk.approve_exit(
             symbol=symbol, position_quantity=position.quantity, quantity=quantity, reason=reason
         )
-        return self.broker.execute(order, price)
+        try:
+            return self.broker.execute(order, price)
+        except PaperStateSaveError as error:
+            self._save_failed(symbol, error)
+            return error.fill
+
+    def _save_failed(self, symbol: str, error: PaperStateSaveError) -> None:
+        """A fill was not saved: turn the kill switch on (no new entries until
+        the human checks the state files) and alert. The kill switch is set in
+        memory first, so it holds even if its own save fails too."""
+        reason = f"{error} for {symbol}"
+        try:
+            self.risk.trip_kill_switch(reason)
+        except Exception:  # noqa: BLE001 - already on in memory; the alert says why
+            reason += "; the kill switch could not be saved either"
+        send_alert(self.alert, f"Kill switch on: {reason}")
 
     def _close_all_or_halt(
         self, close: Callable[[str, str, float], dict[str, Any]]

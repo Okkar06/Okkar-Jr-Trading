@@ -115,9 +115,8 @@ def test_crash_blocks_entries_even_when_allowed_regimes_are_broad() -> None:
     assert classify(session_closes(bars, 5)) is Regime.CRASH
     report = run_backtest(spec, bars, starting_equity=1000)
     assert report.trades == 0
-    # The executor's CRASH size factor is 0, so the entry is refused before the
-    # risk engine's own CRASH check (both refuse; the logged reason differs).
-    assert sum(report.skipped_by_reason.values()) == 1
+    # Since ROADMAP 13 the regime rule runs before sizing, so the reason is CRASH.
+    assert report.skipped_by_reason == {"CRASH regime blocks new entries": 1}
 
 
 def test_jumpy_halves_the_position_size_as_in_paper() -> None:

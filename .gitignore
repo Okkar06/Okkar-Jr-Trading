@@ -16,6 +16,7 @@ data/.risk_state.json.*
 data/paper_state.json
 data/.paper_state.json.*
 data/cache/
+data/decisions*.jsonl
 logs/
 *.log
 reports/

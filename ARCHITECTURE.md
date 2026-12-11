@@ -8,6 +8,16 @@
 6. Live mode is off by default and requires both `LIVE_TRADING=true` and `--confirm-live`. The Tiger order adapter still fails closed, so no live orders can currently be placed.
 7. P&L/reporting is net of fees. Stage and strategy promotion, deposits/withdrawals, and live authorization are manual user actions; the bot never transfers funds or advances a stage.
 
+# Paper loop
+
+`trading_bot/paper_loop.py` runs paper trading. `run_session` polls a `BarFeed` on an injected clock; `PaperLoop` handles every completed bar in time order, through the same steps as the backtester and the same `TradeExecutor`:
+1. The premarket check runs on the first bar of each New York date: is it a trading day, and are positions left over from an earlier date? Those were held overnight, so the kill switch goes on (exits still run). A new date resets the day's trade count and P&L; a restart during the day keeps them.
+2. A signal queued on the previous bar enters at this bar's open. The levels come from `strategies/levels.py` (shared with the backtester), with the session regime, the spec's `allowed_regimes`, the data age measured on the clock, and the feed's halt status. A missing bar before the entry skips it.
+3. `manage_bar` handles an open position; a malformed bar raises an alert and keeps the position. Then the flatten time closes it.
+4. Every strategy's `SignalEvaluator` takes the bar; the first that signals queues an entry. The premarket news check can only block a signal.
+
+`build_paper_loop` wires a session: the risk state and the paper account are restored and reconciled from the state folder (`open_paper_broker`), and every decision is appended to a JSON-lines log with a `decision_id`. If a fill can't be saved, the broker raises `PaperStateSaveError` with the fill; the executor keeps the fill, turns the kill switch on and alerts. The executor checks the regime before sizing, so a refusal is logged with its real reason. `trading-bot paper --replay CSV` runs the loop on recorded bars with a `ReplayFeed` and a `FakeClock`. Live market data needs a real feed (ROADMAP 19); without one, `paper` still refuses.
+
 # Backtesting and validation
 
 `trading_bot/backtest/engine.py` runs a single-symbol backtest through the paper execution path: a `TradeExecutor` with an in-memory `PaperBroker` and `RiskEngine` (no state files). A signal at a bar's close enters at the next bar's open through `TradeExecutor.enter`, with the session regime and the spec's `allowed_regimes`. Exits go through `manage_bar`, including on the entry bar; the flatten time closes the position; a position left open at the end of a New York date or of the data closes at the last close through a reduce-only `ApprovedOrder`. So sizing, fees, the fee hurdle, regimes, the entry window, risk limits, trades per day, exact money and the exit rule are the paper ones. The report counts refused entries by reason (`skipped_by_reason`). The backtester is long-only.
