@@ -225,9 +225,7 @@ class PaperLoop:
                 bar["timestamp"], {symbol: float(bar["close"])}, self.flatten_at
             )
             for fill in fills:
-                self._log(
-                    symbol, "EXIT", "flatten", {"decision_id": fill.get("decision_id")}, str(fill)
-                )
+                self._log(symbol, "EXIT", "flatten", _fill_fields(fill, bar["timestamp"]), "closed")
         self._evaluate(symbol, bar, index, now)
 
     def _enter_if_pending(self, symbol: str, history: list[dict[str, Any]], index: int) -> None:
@@ -272,8 +270,12 @@ class PaperLoop:
                 symbol,
                 "FILL",
                 f"entry for {pending.spec.name}",
-                {"decision_id": result.get("decision_id"), "signal_id": pending.decision_id},
-                str(result),
+                {
+                    **_fill_fields(result, bar["timestamp"]),
+                    "signal_id": pending.decision_id,
+                    "strategy": pending.spec.name,
+                },
+                "opened",
             )
 
     def _manage(self, symbol: str, bar: dict[str, Any]) -> None:
@@ -289,8 +291,8 @@ class PaperLoop:
                 symbol,
                 "EXIT",
                 str(result.get("exit_reason")),
-                {"decision_id": result.get("decision_id")},
-                str(result),
+                _fill_fields(result, bar["timestamp"]),
+                "closed",
             )
 
     def _evaluate(self, symbol: str, bar: dict[str, Any], index: int, now: datetime) -> None:
@@ -345,6 +347,20 @@ class PaperLoop:
         self.log.log(
             symbol=symbol, decision=decision, reason=reason, inputs=inputs, outcome=outcome
         )
+
+
+def _fill_fields(fill: Mapping[str, Any], bar_time: datetime) -> dict[str, Any]:
+    """The structured part of a broker fill for the decision log (the
+    end-of-day review reads these fields). `bar_time` is the bar it filled on."""
+    return {
+        "bar_time": bar_time.isoformat(),
+        "decision_id": fill.get("decision_id"),
+        "client_order_id": fill.get("client_order_id"),
+        "side": fill.get("side"),
+        "quantity": fill.get("quantity"),
+        "fill_price": fill.get("fill_price"),
+        "fee": fill.get("fee"),
+    }
 
 
 def run_session(

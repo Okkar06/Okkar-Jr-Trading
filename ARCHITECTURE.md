@@ -22,6 +22,10 @@
 
 `trading_bot/premarket/job.py` (`check_watchlist`, injected clock) asks the advisory LLM once per symbol per New York date whether to SKIP it, and passes the answers to the paper loop as `news`, where they can only block a signal. `trading_bot/ai/client.py` sends only the symbol and the headlines, cleaned first: text only, no control characters, at most `max_headlines`, each cut to `max_headline_chars`. The answer must match `{decision: OK|SKIP, reason, confidence}` exactly, with a reason of at most `max_reason_chars`; anything else, any error or a missing key gives SKIP. The model, the HTTPS base URL, the timeout and the limits come from `trading_bot/config/llm.yaml`, and the URL's host must be in `ALLOWED_LLM_HOSTS` (`api.openai.com`, `api.x.ai`).
 
+# End-of-day review
+
+`trading-bot review [--date YYYY-MM-DD] [--state-dir data] [--json]` builds the review for one New York date from the session's own records (`trading_bot/review/report.py`). The decision log gives the fills (each entry FILL paired with the next EXIT of the symbol, with bar times, exact prices and both fees), skips counted by reason, and alerts. The saved paper account and risk state give open positions and the kill switch, and cross-check today's P&L against the log; a mismatch, an unreadable log line or an entry without an exit is listed under "What went wrong". Money is net of fees, shown with explicit +/- signs; times are ET. The review only reads.
+
 # Alerts and remote commands
 
 `trading_bot/alerts/telegram.py` sends alerts prefixed `[PAPER]` or `[LIVE]` to the one configured chat (`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, both `SecretStr`; without both, Telegram is off). `TelegramNotifier.send` is the `alert` callable for the executor and the paper loop. `TelegramCommands.poll`, run by `run_session` before each step through `on_poll`, answers that chat only, and only two commands:

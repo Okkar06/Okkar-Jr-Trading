@@ -52,7 +52,7 @@ approved by the human before coding, and a "SAFETY-CRITICAL CHANGE" handoff.
 | 14 | Telegram alerts | in review | /status and /kill only, configured chat id only, [PAPER]/[LIVE] prefix, timeouts, fake transport in tests. |
 | 15 | Premarket job + LLM news check | in review | Injected clock, headline count and length limits, OK/SKIP consumed by the loop as advisory SKIP only, model from config, host allowlist. |
 | 16 | SAFETY: stages, deposit ledger, promotion_report | in review | Consistent drawdown units (fractions), Decimal money, report-only (never promotes or moves money), tests for every criterion. Done early (2026-12-08, human decision): strict stages.yaml schema with a per-stage fee rule (paper 1x, live >= 2x enforced); Stage 1 paper $1,000, Stage 2 paper $2,000. |
-| 17 | End-of-day review report | todo | Generated from real paper state: trades, net P&L, fees, skips with reasons, issues. |
+| 17 | End-of-day review report | in review | Generated from real paper state: trades, net P&L, fees, skips with reasons, issues. |
 | 18 | Streamlit dashboard | todo | Follows the ui and frontend-design skills; design plan approved; read-only except the kill switch; binds to 127.0.0.1. |
 | 19 | TigerBroker read-only + account-type check | todo | Every call verified against tigeropen source and docs. The account type must match the mode, or the bot refuses to start. Read-only `tiger_paper` integration tests. Tiger confirmed (2026-12-08): real-time US market data through OpenAPI is a separate paid subscription; price it before choosing a data feed. |
 | 20 | SAFETY: TigerBroker guarded live orders | todo | Last item. The human verifies every `TODO(verify tigeropen)` first. Claude Code never runs it. Both live guards and the account check are enforced. |
