@@ -44,6 +44,9 @@ include = ["trading_bot*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+  "tiger_paper: read-only checks against the real Tiger paper account (TIGER_PAPER_TESTS=1)",
+]
 
 [tool.ruff]
 line-length = 100
@@ -73,9 +76,11 @@ disallow_any_generics = true
 warn_return_any = true
 strict_equality = true
 
-# exchange_calendars ships no type information; only market.py imports it.
+# exchange_calendars and tigeropen ship no type information. Only market.py
+# imports exchange_calendars; only execution/tiger.py and data/tiger_source.py
+# import tigeropen.
 [[tool.mypy.overrides]]
-module = ["exchange_calendars", "exchange_calendars.*"]
+module = ["exchange_calendars", "exchange_calendars.*", "tigeropen", "tigeropen.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
