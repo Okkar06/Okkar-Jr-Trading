@@ -116,10 +116,14 @@ def build_parser() -> argparse.ArgumentParser:
     promotion = sub.add_parser("promotion_report")
     promotion.add_argument("--trading-days", type=int, default=0)
     promotion.add_argument("--trades", type=int, default=0)
-    promotion.add_argument("--net-pnl", type=float, default=0)
-    promotion.add_argument("--max-drawdown-pct", type=float, default=0)
+    promotion.add_argument("--net-pnl", default="0", help="net P&L after fees, in USD")
+    promotion.add_argument(
+        "--max-drawdown",
+        default="0",
+        help="worst drawdown as a FRACTION of peak equity (0.15 = 15%%)",
+    )
     promotion.add_argument("--risk-violations", type=int, default=0)
-    promotion.add_argument("--recent-daily-pnl", type=float, nargs="*", default=[])
+    promotion.add_argument("--recent-daily-pnl", nargs="*", default=[])
     promotion.add_argument("--in-drawdown", action="store_true")
     promotion.add_argument("--stage-index", type=int, default=0)
     return parser
@@ -191,17 +195,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(output, indent=2, allow_nan=False))
         return 0
     if args.command == "promotion_report":
-        result = promotion_report(
-            trading_days=args.trading_days,
-            trades=args.trades,
-            net_pnl=args.net_pnl,
-            max_drawdown_pct=args.max_drawdown_pct,
-            risk_violations=args.risk_violations,
-            recent_daily_pnl=args.recent_daily_pnl,
-            in_drawdown=args.in_drawdown,
-            current_stage_index=args.stage_index,
-        )
-        print(json.dumps(result, indent=2))
+        try:
+            result = promotion_report(
+                trading_days=args.trading_days,
+                trades=args.trades,
+                net_pnl=args.net_pnl,
+                max_drawdown=args.max_drawdown,
+                risk_violations=args.risk_violations,
+                recent_daily_pnl=args.recent_daily_pnl,
+                in_drawdown=args.in_drawdown,
+                current_stage_index=args.stage_index,
+            )
+        except ValueError as error:
+            print(f"Refused: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2, default=str))
         return 0 if result["result"] == "PASS" else 1
     if args.command == "review":
         path = write_review(

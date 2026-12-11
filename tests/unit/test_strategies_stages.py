@@ -80,7 +80,7 @@ def test_deposits_are_separate_from_trading_pnl(tmp_path):
     ledger.transaction("deposit", 500, "2024-01-01")
     ledger.transaction("withdrawal", 20, "2024-01-02")
     assert ledger.external_cash_flow() == 480
-    assert ledger.db.execute("SELECT COUNT(*) FROM stage_history").fetchone()[0] == 0
+    assert ledger.stage_history() == []
 
 
 def test_stage_ledger_validates_and_records_transactions(tmp_path):
@@ -89,11 +89,16 @@ def test_stage_ledger_validates_and_records_transactions(tmp_path):
         with pytest.raises(ValueError):
             ledger.transaction(kind, amount, "2024-01-01")
 
-    ledger.record_stage("paper", "2024-01-01", "2024-01-31", 12, 4.5, 1.5, 2.0, "sample", "PASS")
-    row = ledger.db.execute(
-        "SELECT stage, trades, net_pnl, fees, result FROM stage_history"
-    ).fetchone()
-    assert row == ("paper", 12, 4.5, 1.5, "PASS")
+    # Since ROADMAP 16 drawdown is a fraction (0.02 = 2%) and money is Decimal.
+    ledger.record_stage("paper", "2024-01-01", "2024-01-31", 12, 4.5, 1.5, 0.02, "sample", "PASS")
+    [row] = ledger.stage_history()
+    assert (row["stage"], row["trades"], row["net_pnl"], row["fees"], row["result"]) == (
+        "paper",
+        12,
+        4.5,
+        1.5,
+        "PASS",
+    )
     assert ledger.external_cash_flow() == 0
 
 
@@ -102,7 +107,7 @@ def test_promotion_fails_missing_criteria_and_blocks_funds_in_drawdown():
         trading_days=0,
         trades=0,
         net_pnl=-1,
-        max_drawdown_pct=20,
+        max_drawdown=0.2,
         risk_violations=1,
         recent_daily_pnl=[-1],
         in_drawdown=True,
@@ -113,7 +118,7 @@ def test_promotion_fails_missing_criteria_and_blocks_funds_in_drawdown():
         trading_days=50,
         trades=60,
         net_pnl=100,
-        max_drawdown_pct=5,
+        max_drawdown=0.05,
         risk_violations=0,
         recent_daily_pnl=[1],
         in_drawdown=False,
@@ -129,7 +134,7 @@ def test_promotion_checks_live_performance_recent_losses_and_bad_inputs():
         trading_days=50,
         trades=60,
         net_pnl=100,
-        max_drawdown_pct=5,
+        max_drawdown=0.05,
         risk_violations=0,
         recent_daily_pnl=[1],
         in_drawdown=False,
@@ -143,7 +148,7 @@ def test_promotion_checks_live_performance_recent_losses_and_bad_inputs():
         trading_days=50,
         trades=60,
         net_pnl=100,
-        max_drawdown_pct=5,
+        max_drawdown=0.05,
         risk_violations=0,
         recent_daily_pnl=[-1, -1, -1],
         in_drawdown=False,
@@ -156,7 +161,7 @@ def test_promotion_checks_live_performance_recent_losses_and_bad_inputs():
             trading_days=50,
             trades=60,
             net_pnl=float("nan"),
-            max_drawdown_pct=5,
+            max_drawdown=0.05,
             risk_violations=0,
             recent_daily_pnl=[],
             in_drawdown=False,
@@ -166,7 +171,7 @@ def test_promotion_checks_live_performance_recent_losses_and_bad_inputs():
             trading_days=50,
             trades=60,
             net_pnl=100,
-            max_drawdown_pct=5,
+            max_drawdown=0.05,
             risk_violations=0,
             recent_daily_pnl=[],
             in_drawdown=False,
