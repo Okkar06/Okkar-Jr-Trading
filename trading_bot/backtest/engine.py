@@ -35,8 +35,8 @@ from trading_bot.execution.paper import PaperBroker
 from trading_bot.fees import ZERO_FEE_MODEL, FeeSchedule
 from trading_bot.logging_setup import DecisionLogger
 from trading_bot.market import ET, flatten_due
-from trading_bot.regime.classifier import classify, session_closes
 from trading_bot.risk.engine import RiskEngine, RiskLimits
+from trading_bot.strategies.levels import plan_entry
 from trading_bot.strategies.spec_engine import StrategySpec, evaluate
 
 # Defaults come from the config schemas (ROADMAP 2), not repeated literals.
@@ -71,34 +71,6 @@ class BacktestReport:
         return asdict(self)
 
 
-def _atr(spec: StrategySpec, bars: list[dict], index: int, values: dict) -> float:
-    """ATR at bars[index]: the spec's first ATR indicator if it has a value,
-    else a 14-bar average true range ending at that bar."""
-    indicator = next((item for item in spec.indicators if item.type == "ATR"), None)
-    if indicator is not None and values.get(indicator.id) is not None:
-        return float(values[indicator.id])
-    period = 14
-    recent = bars[max(0, index + 1 - period) : index + 1]
-    ranges = []
-    for position, bar in enumerate(recent):
-        previous = recent[position - 1]["close"] if position else bar["close"]
-        ranges.append(
-            max(bar["high"] - bar["low"], abs(bar["high"] - previous), abs(bar["low"] - previous))
-        )
-    return sum(ranges) / len(ranges) if ranges else 0
-
-
-def _distance(exit_config, entry: float, risk: float, atr: float) -> float:
-    kind, value = exit_config.type, float(exit_config.value)
-    if kind == "percent":
-        return entry * value
-    if kind == "atr":
-        return atr * value
-    if kind == "r_multiple":
-        return risk * value
-    raise ValueError(f"Unknown exit type: {kind}")
-
-
 def _enter(
     spec: StrategySpec,
     executor: TradeExecutor,
@@ -106,37 +78,22 @@ def _enter(
     bars: list[dict],
     index: int,
     values: dict,
-    buy: float,
+    slippage_bps: float,
 ) -> dict[str, Any] | None:
-    """Enter at bars[index]'s open for the signal on bars[index - 1]. Levels
-    are set from the expected fill (the open plus slippage), as before."""
+    """Enter at bars[index]'s open for the signal on bars[index - 1], with the
+    levels the paper loop uses (trading_bot/strategies/levels.py)."""
     entry_bar = bars[index]
-    entry = float(entry_bar["open"]) * buy
-    atr = _atr(spec, bars, index - 1, values)
-    risk_distance = _distance(spec.exit.stop_loss, entry, entry * 0.01, atr)
-    target_distance = _distance(spec.exit.take_profit, entry, risk_distance, atr)
-    trailing = (
-        _distance(spec.exit.trailing_stop, entry, risk_distance, atr)
-        if spec.exit.trailing_stop
-        else None
-    )
-    # The broker sets the trailing stop from the actual fill; the position's
-    # active stop is the tighter of the two (as in paper).
-    stop = entry - risk_distance
-    try:
-        regime = classify(session_closes(bars, index - 1))
-    except ValueError:
-        regime = None  # fail closed: the risk engine refuses an unknown regime
+    plan = plan_entry(spec, bars, index - 1, values, float(entry_bar["open"]), slippage_bps)
     result = executor.enter(
         symbol,
         entry_price=float(entry_bar["open"]),
-        stop_price=stop,
-        take_profit=entry + target_distance,
-        trailing_distance=trailing,
+        stop_price=plan.stop,
+        take_profit=plan.target,
+        trailing_distance=plan.trailing_distance,
         when=entry_bar["timestamp"],
         data_age_seconds=0.0,
         halted=False,
-        regime=None if regime is None else regime.value,
+        regime=None if plan.regime is None else plan.regime.value,
         allowed_regimes=spec.allowed_regimes,
     )
     if result is None:
@@ -145,7 +102,7 @@ def _enter(
         "entry_time": entry_bar["timestamp"].isoformat(),
         "entry_price": result["fill_price"],
         "quantity": result["quantity"],
-        "regime": regime.value if regime is not None else None,
+        "regime": None if plan.regime is None else plan.regime.value,
         "_entry_fee": result["fee"],
     }
 
@@ -212,7 +169,6 @@ def run_backtest(
         fractional_min_order_value=min_order_value,
         decision_logger=recorder,
     )
-    buy = 1 + slippage_bps / 10_000
     # One pass; evaluations[i] uses only bars[: i + 1] (ROADMAP 10).
     evaluations = evaluate(spec, bars)
     equity_curve = [starting_equity]
@@ -268,7 +224,7 @@ def run_backtest(
             and bars[signal_index]["timestamp"].astimezone(ET).date() == day
         ):
             open_trade = _enter(
-                spec, executor, symbol, bars, j, evaluations[signal_index].values, buy
+                spec, executor, symbol, bars, j, evaluations[signal_index].values, slippage_bps
             )
             if open_trade is not None:
                 realized_before = broker.ledger()["realized_pnl"]

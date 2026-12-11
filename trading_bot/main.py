@@ -3,8 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from trading_bot.backtest.engine import run_backtest
+from trading_bot.clock import FakeClock
 from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings
 from trading_bot.data.csv_source import CSVDataSource
@@ -12,12 +14,14 @@ from trading_bot.execution.tiger import TigerBroker
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import (
     REGISTRY,
+    SPECS_DIR,
     eligible_strategies,
     import_strategy,
     validate_strategy,
 )
 from trading_bot.intake.registry import RegistryError
 from trading_bot.intake.registry import read as read_registry
+from trading_bot.paper_loop import TIMEFRAMES, ReplayFeed, build_paper_loop, run_session
 from trading_bot.review.report import write_review
 from trading_bot.risk.engine import RiskEngine
 from trading_bot.risk.state import RiskStateStore
@@ -65,6 +69,19 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name)
         if name == "live":
             command.add_argument("--confirm-live", action="store_true")
+    paper = sub.choices["paper"]
+    paper.add_argument(
+        "--replay",
+        metavar="CSV",
+        help="run the paper loop on recorded bars (a fake feed on a simulated clock)",
+    )
+    paper.add_argument("--symbol", help="symbol to replay from the CSV")
+    paper.add_argument(
+        "--state-dir",
+        default="data/replay",
+        help="folder for the replay's paper/risk state and decision log",
+    )
+    paper.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     backtest = sub.add_parser("backtest")
     backtest.add_argument("--spec", required=True)
     backtest.add_argument("--csv", required=True)
@@ -207,10 +224,64 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError(
             f"{args.command.title()} mode requires approved strategies; none are eligible"
         )
+    if args.command == "paper" and args.replay:
+        return _paper_replay(args, active, settings)
     raise RuntimeError(
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
     )
+
+
+def _paper_replay(args: argparse.Namespace, active: list[str], settings: Settings) -> int:
+    """Paper mode on recorded bars: the real paper loop, a ReplayFeed and a
+    FakeClock that jumps through the session. State stays in --state-dir."""
+    fees = _fee_model()
+    if fees.is_unconfigured:
+        print(ZERO_FEES_MESSAGE, file=sys.stderr)
+        return 2
+    stage = find_stage(load_stages(), args.stage)
+    if stage.mode != "paper":
+        print(f"Refused: {stage.name} is not a paper stage", file=sys.stderr)
+        return 2
+    fees = fees.with_profit_multiple(stage.profit_to_fee_multiple)
+    specs = [load_spec(SPECS_DIR / f"{name}.yaml", _universe()) for name in active]
+    bars = CSVDataSource(args.replay).bars(args.symbol)
+    if not bars:
+        raise ValueError("CSV contains no matching bars")
+    symbol = args.symbol or bars[0]["symbol"]
+    feed = ReplayFeed({symbol: bars}, timeframe=specs[0].timeframe)
+    clock = FakeClock(bars[0]["timestamp"])
+    loop = build_paper_loop(
+        specs=specs,
+        symbols=[symbol],
+        feed=feed,
+        clock=clock,
+        fees=fees,
+        state_dir=Path(args.state_dir),
+        starting_cash=stage.starting_equity,
+        settings=settings,
+    )
+    end = bars[-1]["timestamp"] + TIMEFRAMES[feed.timeframe]
+    run_session(loop, clock, lambda seconds: clock.advance(seconds=seconds), until=end)
+    broker = loop.broker
+    print(
+        json.dumps(
+            {
+                "mode": "paper replay",
+                "stage": stage.name,
+                "strategies": active,
+                "symbol": symbol,
+                "equity": broker.equity(),
+                "realized_pnl": broker.realized_pnl,
+                "total_fees": broker.total_fees,
+                "closed_trades": broker.closed_trades,
+                "kill_switch": loop.risk.kill_switch,
+                "decision_log": str(Path(args.state_dir) / "decisions.jsonl"),
+            },
+            indent=2,
+        )
+    )
+    return 0
 
 
 if __name__ == "__main__":

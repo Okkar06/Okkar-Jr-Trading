@@ -147,14 +147,9 @@ class RiskEngine:
         has no strategy restriction (CRASH and unknown are refused anyway)."""
         if self.kill_switch:
             return False, "kill switch active"
-        if regime is None:
-            return False, "market regime unknown"
-        if regime not in KNOWN_REGIMES:
-            return False, "unrecognized market regime"
-        if regime == "CRASH":
-            return False, "CRASH regime blocks new entries"
-        if allowed_regimes is not None and regime not in allowed_regimes:
-            return False, f"{regime} regime is not allowed by the strategy"
+        refusal = self.regime_refusal(regime, allowed_regimes)
+        if refusal is not None:
+            return False, refusal
         if data_age_seconds is None:
             return False, "market data age unknown"
         if halted is None:
@@ -210,6 +205,23 @@ class RiskEngine:
         if not fees_ok:
             return False, "fees too high"
         return True, "approved"
+
+    @staticmethod
+    def regime_refusal(
+        regime: str | None, allowed_regimes: Collection[str] | None = None
+    ) -> str | None:
+        """Why the regime refuses a new entry, or None if it allows one. The
+        one regime rule, used by assess_entry and by the executor before it
+        sizes an order (so a CRASH skip is logged as CRASH)."""
+        if regime is None:
+            return "market regime unknown"
+        if regime not in KNOWN_REGIMES:
+            return "unrecognized market regime"
+        if regime == "CRASH":
+            return "CRASH regime blocks new entries"
+        if allowed_regimes is not None and regime not in allowed_regimes:
+            return f"{regime} regime is not allowed by the strategy"
+        return None
 
     def approve_entry(
         self,
