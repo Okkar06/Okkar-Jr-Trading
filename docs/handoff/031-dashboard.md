@@ -31,7 +31,7 @@ Stop trading
 [Stop trading now]  (disabled until ticked)
 ```
 - **Principles:** what matters first (the mode, whether it's running, money against the limit); stale or broken data is said plainly with what to do; one action, guarded.
-- **Critique pass:** I removed a separate "strategy results" block. On a phone it repeated the P&L line, and per-strategy numbers are in the end-of-day review.
+- **Critique pass:** not done visually; I couldn't open the page in a browser here. I left per-strategy results off the page because they are in the end-of-day review and would repeat the P&L figure on a phone. A visual review is still to do (see Known limitations).
 
 ## Summary
 - **`trading_bot/dashboard/view.py`:** `build_view(state_dir, clock, mode, stage)` is a pure view model built from the paper session's files. It covers:
