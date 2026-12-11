@@ -19,6 +19,8 @@ data = ["pandas>=2.2,<4"]
 broker = ["tigeropen>=3.4,<4"]
 ai = ["openai>=1.58,<4", "python-dotenv>=1.0,<2"]
 schedule = ["APScheduler>=3.11,<4"]
+# Local dashboard (ROADMAP 18, human OK 2026-12-11): bound to 127.0.0.1, no telemetry.
+dashboard = ["streamlit>=1.40,<2"]
 dev = [
   "pytest>=8.3,<10",
   "pytest-cov>=7.1,<8",

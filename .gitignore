@@ -17,6 +17,8 @@ data/paper_state.json
 data/.paper_state.json.*
 data/cache/
 data/decisions*.jsonl
+data/heartbeat.json*
+data/replay/
 logs/
 *.log
 reports/

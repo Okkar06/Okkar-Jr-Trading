@@ -1,0 +1,18 @@
+# Dashboard settings (ROADMAP 18). Security: local only, no telemetry.
+# The launcher (`trading-bot dashboard`) passes the same values as flags, and
+# tests/safety/test_dashboard.py checks both.
+[server]
+address = "127.0.0.1"
+headless = true
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+serverAddress = "127.0.0.1"
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+primaryColor = "#2F5D8A"
+font = "sans serif"
