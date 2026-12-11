@@ -354,14 +354,21 @@ def run_session(
     *,
     until: datetime,
     poll_seconds: float = 5.0,
+    on_poll: Callable[[], object] | None = None,
 ) -> None:
     """The scheduler: poll the feed every `poll_seconds` until `until`. With a
-    FakeClock, `sleep` advances the clock, so a whole session replays at once."""
+    FakeClock, `sleep` advances the clock, so a whole session replays at once.
+    `on_poll` runs before each step (e.g. Telegram /status and /kill), so a
+    /kill takes effect before the next bar is handled."""
     if poll_seconds <= 0:
         raise ValueError("poll_seconds must be positive")
     while clock.now() < until:
+        if on_poll is not None:
+            on_poll()
         loop.step()
         sleep(poll_seconds)
+    if on_poll is not None:
+        on_poll()
     loop.step()
 
 
