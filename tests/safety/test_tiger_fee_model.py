@@ -249,8 +249,11 @@ def test_backtest_charges_tiger_fees_on_each_side() -> None:
             "volume": 1000,
         }
 
-    bars = [bar(0, 10), bar(1, 10), bar(2, 12), bar(3, 10)]
-    bars.extend(bar(minute, 12) for minute in range(4, 381))
+    # One calm 2% rise at 09:35 (the first minute entries are allowed) instead
+    # of a 20% jump: CALM_TREND, so the regime rule allows the entry (ROADMAP 11;
+    # new data approved by the human 2026-12-09). Flat afterwards: one trade.
+    bars = [bar(minute, 10) for minute in range(5)]
+    bars.extend(bar(minute, 10.2) for minute in range(5, 381))
     report = run_backtest(spec, bars, starting_equity=1000, fees=TIGER)
     assert report.trades == 1
     trade = report.trades_detail[0]
@@ -258,7 +261,7 @@ def test_backtest_charges_tiger_fees_on_each_side() -> None:
         trade["quantity"], price=trade["entry_price"], side="buy"
     ) + TIGER.order_fee(trade["quantity"], price=trade["exit_price"], side="sell")
     assert trade["fees"] == pytest.approx(expected)
-    assert trade["fees"] > 4  # 8.3 shares: both sides pay at least the minimums
+    assert trade["fees"] > 4  # about 9.8 shares: both sides pay at least the minimums
 
 
 def test_cli_loads_the_tiger_schedule() -> None:

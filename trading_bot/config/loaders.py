@@ -4,6 +4,7 @@ Every YAML config has one pydantic schema here or next to its owner:
   - risk_limits.yaml -> RiskLimitsConfig (this module)
   - universe.yaml    -> UniverseConfig (this module)
   - regime.yaml      -> RegimeConfig (this module)
+  - backtest.yaml    -> BacktestConfig (this module)
   - fees.yaml        -> trading_bot.fees.TigerFeeConfig
   - stages.yaml      -> trading_bot.stages.config.StagesConfig
 Unknown keys, missing keys and wrong types are errors (fail closed): a bad
@@ -26,6 +27,7 @@ CONFIG_DIR = ROOT / "trading_bot/config"
 RISK_LIMITS_FILE = CONFIG_DIR / "risk_limits.yaml"
 UNIVERSE_FILE = CONFIG_DIR / "universe.yaml"
 REGIME_FILE = CONFIG_DIR / "regime.yaml"
+BACKTEST_FILE = CONFIG_DIR / "backtest.yaml"
 
 Fraction = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9]{0,9}(\.[A-Z])?$")
@@ -82,6 +84,24 @@ class RegimeConfig(_Strict):
         if self.sideways_band >= -self.crash_change:
             raise ValueError("sideways_band must be smaller than the crash move")
         return self
+
+
+class WalkForwardConfig(_Strict):
+    train_days: int = Field(ge=1)
+    test_days: int = Field(ge=1)
+    step_days: int = Field(ge=1)
+    min_profitable_test_windows: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
+class BacktestConfig(_Strict):
+    holdout_fraction: float = Field(gt=0, lt=1, allow_inf_nan=False)
+    walk_forward: WalkForwardConfig
+    min_trades: int = Field(ge=1)
+    max_fee_skipped_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+
+
+def load_backtest(path: str | Path = BACKTEST_FILE) -> BacktestConfig:
+    return BacktestConfig.model_validate(load_yaml(path))
 
 
 def load_regime(path: str | Path = REGIME_FILE) -> RegimeConfig:

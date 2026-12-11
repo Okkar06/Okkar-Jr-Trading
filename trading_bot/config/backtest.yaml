@@ -1,0 +1,23 @@
+# Backtest validation (ROADMAP 11). Read by trading_bot/intake/pipeline.py
+# through BacktestConfig. Changing any value changes which strategies pass
+# validation: change them on purpose only, with the human's OK.
+
+# Locked holdout: the last share of the ET trading dates, never used for
+# anything else, usable once per spec content hash.
+holdout_fraction: 0.2
+
+# Walk-forward over the dates before the holdout (human decision 2026-12-09):
+# rolling windows of train_days followed by test_days, stepping step_days.
+walk_forward:
+  train_days: 20
+  test_days: 5
+  step_days: 5
+  # Reject when fewer than this share of test windows is profitable after fees
+  # (human decision 2026-12-09). Fail closed: with no complete window (fewer
+  # than train_days + test_days dates before the holdout) the strategy is
+  # rejected too, because there is no out-of-sample evidence.
+  min_profitable_test_windows: 0.5
+
+# Pass criteria (unchanged from the original pipeline).
+min_trades: 50
+max_fee_skipped_pct: 50

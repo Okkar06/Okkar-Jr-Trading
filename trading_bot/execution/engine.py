@@ -192,7 +192,9 @@ class TradeExecutor:
         """Apply one completed bar to an open position with the shared exit rule
         (trading_bot/execution/exits.py, the same rule as the backtester): a gap
         past the stop or target fills at the bar's open; a bar touching both
-        exits at the stop; otherwise a touched level fills at its price. If the
+        exits at the stop; otherwise a touched level fills at its price. A close
+        returns the fill with its `exit_reason` ("stop", "target", "... (gap at
+        open)"). If the
         position stays open, its trailing stop ratchets on this bar's high/low.
         A malformed bar raises ValueError (fail closed, nothing is guessed)."""
         position = self.broker.positions_by_symbol.get(symbol)
@@ -207,7 +209,8 @@ class TradeExecutor:
         self.broker.mark(symbol, float(bar["close"]))
         if trigger is not None:
             reason = f"{trigger.reason}{' (gap at open)' if trigger.gapped else ''}"
-            return self._close_with_retry(symbol, abs(position.quantity), trigger.price, reason)
+            result = self._close_with_retry(symbol, abs(position.quantity), trigger.price, reason)
+            return {**result, "exit_reason": reason}
         if position.trailing_distance is not None:
             self.broker.set_trailing_stop(
                 symbol,

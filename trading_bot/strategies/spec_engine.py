@@ -137,6 +137,23 @@ def spec_fingerprint(spec: StrategySpec) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+# Fields that describe a spec but do not change what it trades.
+_NON_RULE_FIELDS = frozenset({"version", "description", "source"})
+
+
+def rules_fingerprint(spec: StrategySpec) -> str:
+    """SHA-256 of the trading rules only: the spec without its version,
+    description and source. Bumping the version or rewording the description
+    does not change it, so the locked holdout stays spent (ROADMAP 11)."""
+    rules = {
+        key: value
+        for key, value in spec.model_dump(mode="json").items()
+        if key not in _NON_RULE_FIELDS
+    }
+    canonical = json.dumps(rules, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def load_spec(path: str | Path, universe: set[str], allow_shorts: bool = False) -> StrategySpec:
     with Path(path).open(encoding="utf-8") as file:
         data = yaml.safe_load(file)
