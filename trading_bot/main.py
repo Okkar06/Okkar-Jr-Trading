@@ -10,13 +10,14 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.clock import FakeClock, SystemClock
 from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings
 from trading_bot.data.csv_source import CSVDataSource
+from trading_bot.execution.flatten import send_alert
 from trading_bot.execution.tiger import TigerAccountError, TigerBroker, TigerConfigError
 from trading_bot.fees import FeeSchedule, TigerFeeModel
 from trading_bot.intake.pipeline import (
@@ -77,6 +78,9 @@ def build_parser() -> argparse.ArgumentParser:
         command = sub.add_parser(name)
         if name == "live":
             command.add_argument("--confirm-live", action="store_true")
+            command.add_argument("--stage", default="Stage 3", help="live stage from stages.yaml")
+            command.add_argument("--state-dir", default="data/live")
+            command.add_argument("--no-news-check", action="store_true")
     paper = sub.choices["paper"]
     paper.add_argument(
         "--replay",
@@ -130,6 +134,12 @@ def build_parser() -> argparse.ArgumentParser:
     dashboard.add_argument("--state-dir", default="data", help="the paper session's state folder")
     dashboard.add_argument("--stage", default="Stage 1", help="stage name to show")
     dashboard.add_argument("--port", type=int, default=8501)
+    fetch = sub.add_parser("fetch-bars", help="download regular-session bars from Tiger to CSV")
+    fetch.add_argument("--symbol", required=True)
+    fetch.add_argument("--start", required=True, help="first New York date, YYYY-MM-DD")
+    fetch.add_argument("--end", required=True, help="last New York date, YYYY-MM-DD")
+    fetch.add_argument("--timeframe", default="1min", choices=["1min", "5min", "15min"])
+    fetch.add_argument("--out", help="CSV path (default: data/bars/<SYMBOL>-<timeframe>.csv)")
     check = sub.add_parser(
         "check-account", help="read-only: check the Tiger account matches the mode"
     )
@@ -239,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["result"] == "PASS" else 1
     if args.command == "dashboard":
         return _dashboard(args)
+    if args.command == "fetch-bars":
+        return _fetch_bars(args)
     if args.command == "check-account":
         return _check_account(args.mode)
     if args.command == "review":
@@ -262,9 +274,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "live":
         if not settings.live_trading or not args.confirm_live:
             raise RuntimeError("Live mode requires LIVE_TRADING=true and --confirm-live")
-        # The account must be a live Tiger account in an active state (ROADMAP 19)
-        # before anything else; order placement itself stays disabled (item 20).
-        TigerBroker.connect(settings, "live", confirm_live=args.confirm_live).require_live_guards()
+        # A live Tiger account in an active state (ROADMAP 19), and every lock
+        # for real orders open (ROADMAP 20: live_verification.yaml), before
+        # anything else. Otherwise this raises and nothing starts.
+        live_tiger = TigerBroker.connect(settings, "live", confirm_live=args.confirm_live)
+        live_tiger.require_live_guards()
     active = eligible_strategies(args.command)
     if not active:
         raise RuntimeError(
@@ -274,10 +288,38 @@ def main(argv: list[str] | None = None) -> int:
         return _paper_replay(args, active, settings)
     if args.command == "paper":
         return _paper_live(args, active, settings)
+    if args.command == "live":
+        return _feed_session(args, active, settings, "live", live_tiger)
     raise RuntimeError(
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
     )
+
+
+def _fetch_bars(args: argparse.Namespace) -> int:
+    """Read-only: Tiger bars to CSV, for validate-strategy and backtest."""
+    from trading_bot.data.fetch import fetch_to_csv
+    from trading_bot.data.tiger_source import TigerDataError, TigerDataSource
+    from trading_bot.execution.tiger import client_config
+
+    settings = Settings.from_env()
+    if settings.tiger_bar_time is None:
+        print("Refused: set TIGER_BAR_TIME first (docs/DEPLOYMENT.md, step 4)", file=sys.stderr)
+        return 2
+    try:
+        first, last = date.fromisoformat(args.start), date.fromisoformat(args.end)
+        source = TigerDataSource.connect(
+            client_config(settings, "paper"), bar_time=settings.tiger_bar_time
+        )
+        out = Path(args.out or f"data/bars/{args.symbol.upper()}-{args.timeframe}.csv")
+        count, empty = fetch_to_csv(source, args.symbol, args.timeframe, first, last, out)
+    except (ValueError, TigerConfigError, TigerDataError) as error:
+        print(f"Refused: {error}", file=sys.stderr)
+        return 2
+    print(f"Wrote {count} bars to {out}.")
+    if empty:
+        print(f"No bars for {len(empty)} trading day(s): {', '.join(map(str, empty[:10]))}")
+    return 0
 
 
 def _check_account(mode: str) -> int:
@@ -354,29 +396,50 @@ def _dashboard(args: argparse.Namespace) -> int:
 
 
 def _paper_live(args: argparse.Namespace, active: list[str], settings: Settings) -> int:
-    """Paper trading on live Tiger bars for today's session (ROADMAP 19).
-    Orders are simulated by the PaperBroker; Tiger is read only. Anything
-    missing or mismatched refuses to start with RuntimeError ("... no orders
-    were submitted"), as `paper` always has (tests/safety/test_paper_loop.py)."""
+    return _feed_session(args, active, settings, "paper")
 
-    def refuse(reason: str) -> NoReturn:
-        raise RuntimeError(f"Refused: {reason}; no orders were submitted.")
+
+def _feed_session(
+    args: argparse.Namespace,
+    active: list[str],
+    settings: Settings,
+    mode: Literal["paper", "live"],
+    live_tiger: TigerBroker | None = None,
+) -> int:
+    """Today's session on live Tiger bars (ROADMAP 19/20).
+
+    paper: orders are simulated by the PaperBroker; Tiger is read only.
+    live:  `live_tiger` (connected, account-checked, every lock open) places
+           real orders through TigerLiveBroker. The bot trades at most the live
+           stage's starting equity, and the saved live positions must match
+           Tiger's at start, or the kill switch goes on.
+    Anything missing or mismatched refuses to start with RuntimeError
+    ("... no orders were submitted"), as `paper` always has."""
+    from functools import partial
 
     from trading_bot.ai.client import LLMClient
     from trading_bot.alerts.telegram import status_text, telegram_from_settings
     from trading_bot.data.tiger_feed import TigerBarFeed
     from trading_bot.data.tiger_news import TigerHeadlines
     from trading_bot.data.tiger_source import TigerDataSource
+    from trading_bot.execution.paper import PaperBroker
     from trading_bot.execution.tiger import client_config
+    from trading_bot.execution.tiger_live import TigerLiveBroker, position_mismatches
     from trading_bot.market import is_trading_day, session_close, session_open
     from trading_bot.premarket.job import check_watchlist
 
+    def refuse(reason: str) -> NoReturn:
+        raise RuntimeError(f"Refused: {reason}; no orders were submitted.")
+
+    live = mode == "live"
+    if live and live_tiger is None:
+        refuse("live mode needs a connected, checked Tiger live account")
     fees = _fee_model()
     if fees.is_unconfigured:
         refuse(ZERO_FEES_MESSAGE)
-    stage = find_stage(load_stages(), args.stage)
-    if stage.mode != "paper":
-        refuse(f"{stage.name} is not a paper stage")
+    stage = find_stage(load_stages(), args.stage or ("Stage 3" if live else "Stage 1"))
+    if stage.mode != mode:
+        refuse(f"{stage.name} is not a {mode} stage")
     if settings.tiger_bar_time is None:
         refuse(
             "set TIGER_BAR_TIME=open or close after checking Tiger's bar time "
@@ -393,10 +456,16 @@ def _paper_live(args: argparse.Namespace, active: list[str], settings: Settings)
         print("Today's session is over; nothing to do.")
         return 0
     try:
-        TigerBroker.connect(settings, "paper")  # account check (read only)
-        config = client_config(settings, "paper")
+        if not live:
+            TigerBroker.connect(settings, "paper")  # account check (read only)
+        config = client_config(settings, mode)
         source = TigerDataSource.connect(config, bar_time=settings.tiger_bar_time)
         headlines = TigerHeadlines.connect(config, clock)
+        starting_cash = float(stage.starting_equity)
+        if live_tiger is not None:
+            # Never trade more than the stage's amount, nor more than Tiger holds.
+            starting_cash = min(starting_cash, live_tiger.account_summary().cash)
+            tiger_positions = live_tiger.positions()
     except (TigerAccountError, TigerConfigError) as error:
         refuse(str(error))
     fees = fees.with_profit_multiple(stage.profit_to_fee_multiple)
@@ -412,31 +481,48 @@ def _paper_live(args: argparse.Namespace, active: list[str], settings: Settings)
     telegram = telegram_from_settings(
         settings.telegram_bot_token,
         settings.telegram_chat_id,
-        "paper",
+        mode,
         RiskEngine(),  # replaced below by the session's own risk engine
         lambda: holder["status"](),
     )
+    alert = telegram[0].send if telegram else None
     feed = TigerBarFeed(source, symbols, specs[0].timeframe)
+    state_dir = Path(args.state_dir or ("data/live" if live else "data"))
+    factory: Any = (
+        partial(TigerLiveBroker, tiger=live_tiger) if live_tiger is not None else PaperBroker
+    )
     loop = build_paper_loop(
         specs=specs,
         symbols=symbols,
         feed=feed,
         clock=clock,
         fees=fees,
-        state_dir=Path(args.state_dir or "data"),
-        starting_cash=stage.starting_equity,
+        state_dir=state_dir,
+        starting_cash=starting_cash,
         settings=settings,
         news=news,
-        alert=telegram[0].send if telegram else None,
+        alert=alert,
+        broker_factory=factory,
+        live_mode=live,
     )
     holder["status"] = lambda: status_text(
-        "paper", loop.risk, loop.broker.equity(), loop.broker.positions()
+        mode, loop.risk, loop.broker.equity(), loop.broker.positions()
     )
     if telegram:
         telegram[1].risk = loop.risk  # /kill acts on this session's persisted state
+    if isinstance(loop.broker, TigerLiveBroker):
+
+        def uncertain(message: str) -> None:
+            loop.risk.trip_kill_switch(f"live order outcome unclear: {message}")
+            send_alert(alert, f"Kill switch on: {message}")
+
+        loop.broker.on_uncertain = uncertain
+        problems = position_mismatches(loop.broker.positions(), tiger_positions)
+        if problems:
+            uncertain("positions differ from Tiger: " + "; ".join(problems))
     for symbol in symbols:
         loop.warm_up(symbol, feed.history(symbol, opens, clock.now()))
-    print(f"Paper session on Tiger bars until {until:%H:%M} ET. Ctrl+C to stop.")
+    print(f"{mode.title()} session on Tiger bars until {until:%H:%M} ET. Ctrl+C to stop.")
     run_session(
         loop,
         clock,
@@ -444,8 +530,9 @@ def _paper_live(args: argparse.Namespace, active: list[str], settings: Settings)
         until=until,
         on_poll=telegram[1].poll if telegram else None,
     )
-    review = build_review(Path(args.state_dir or "data"), today)
-    path = write_review(f"reports/end-of-day-{today.isoformat()}.md", review)
+    review = build_review(state_dir, today)
+    prefix = "end-of-day-live-" if live else "end-of-day-"
+    path = write_review(f"reports/{prefix}{today.isoformat()}.md", review)
     if telegram:
         telegram[0].send(f"Session done: net P&L after fees ${review.net_pnl:.2f}, review {path}")
     print(path)

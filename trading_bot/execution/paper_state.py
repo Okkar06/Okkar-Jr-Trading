@@ -20,6 +20,7 @@ it. Exits stay allowed, so restored positions can still be closed. Problems:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 from pathlib import Path
@@ -157,12 +158,15 @@ def open_paper_broker(
     slippage_bps: float = 5.0,
     allow_shorts: bool = False,
     fractional_shares: bool = True,
+    broker_factory: Callable[..., PaperBroker] = PaperBroker,
 ) -> PaperBroker:
     """Start the paper broker for a session: restore the saved account,
     reconcile it with the risk state, and turn the kill switch on (with the
-    reasons) if anything does not match. Saves the state it starts from."""
+    reasons) if anything does not match. Saves the state it starts from.
+    `broker_factory` builds the broker (the live session passes one that
+    sends each order to Tiger; ROADMAP 20)."""
     state, problems = reconcile(store, risk, allow_shorts=allow_shorts)
-    broker = PaperBroker(
+    broker = broker_factory(
         starting_cash=state["cash"] if state else starting_cash,
         fee_model=fee_model,
         slippage_bps=slippage_bps,

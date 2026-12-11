@@ -225,6 +225,32 @@ class PaperBroker:
             raise PaperStateSaveError(filled, error) from error
         return filled
 
+    def book_external_fill(self, order: object, quantity: float, price: float) -> dict[str, Any]:
+        """Book a fill made at a real broker (ROADMAP 20, TigerLiveBroker) for
+        a genuine, unused ApprovedOrder: at most its quantity, at the broker's
+        price (no simulated slippage is added when slippage_bps is 0). The
+        order is marked executed, so it can never be booked twice."""
+        approved: ApprovedOrder = verify(order)
+        if approved.decision_id in self._executed:
+            raise PermissionError(f"ApprovedOrder {approved.decision_id} was already executed")
+        if (
+            not isfinite(quantity)
+            or quantity <= 0
+            or quantity > approved.quantity + QUANTITY_EPSILON
+        ):
+            raise ValueError("Booked quantity must be positive and at most the approved quantity")
+        result = self._fill(
+            approved.symbol,
+            approved.side,
+            quantity,
+            price,
+            stop_loss=approved.stop_loss,
+            take_profit=approved.take_profit,
+            trailing_distance=approved.trailing_distance,
+        )
+        self._executed.add(approved.decision_id)
+        return result
+
     def _fill(
         self,
         symbol: str,

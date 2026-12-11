@@ -43,6 +43,7 @@ from trading_bot.config.loaders import load_risk_limits
 from trading_bot.config.settings import Settings
 from trading_bot.execution.engine import TradeExecutor
 from trading_bot.execution.flatten import send_alert
+from trading_bot.execution.paper import PaperBroker
 from trading_bot.execution.paper_state import PaperStateStore, open_paper_broker
 from trading_bot.fees import FeeSchedule
 from trading_bot.logging_setup import DecisionLogger, JsonlDecisionLog
@@ -142,6 +143,7 @@ class PaperLoop:
         data_stale_seconds: float = _LIMITS.data_stale_seconds,
         flatten_at: time = _SETTINGS.flatten_time,
         heartbeat_path: Path | None = None,
+        live_mode: bool = False,
     ) -> None:
         if not specs:
             raise ValueError("the paper loop needs at least one approved strategy")
@@ -176,6 +178,7 @@ class PaperLoop:
         self.day: date | None = None
         self.trading_today = False
         self.heartbeat_path = heartbeat_path
+        self.live_mode = live_mode
         self.last_bar: datetime | None = None
 
     # --- Session -------------------------------------------------------------------------
@@ -316,6 +319,7 @@ class PaperLoop:
             halted=self.feed.halted(symbol),
             regime=None if plan.regime is None else plan.regime.value,
             allowed_regimes=pending.spec.allowed_regimes,
+            live_mode=self.live_mode,
         )
         if result is not None:
             self._log(
@@ -453,10 +457,13 @@ def build_paper_loop(
     slippage_bps: float = 5.0,
     news: Mapping[str, Any] | None = None,
     alert: Callable[[str], None] | None = None,
+    broker_factory: Callable[..., PaperBroker] = PaperBroker,
+    live_mode: bool = False,
 ) -> PaperLoop:
-    """Wire a paper session: persisted risk state and paper account in
-    `state_dir` (reconciled at start; any mismatch turns the kill switch on),
-    the JSON-lines decision log, the executor and the loop."""
+    """Wire a session: persisted risk state and account in `state_dir`
+    (reconciled at start; any mismatch turns the kill switch on), the
+    JSON-lines decision log, the executor and the loop. A live session
+    (ROADMAP 20) passes a broker_factory that sends orders to Tiger."""
     risk = RiskEngine(state_store=RiskStateStore(state_dir / "risk_state.json"))
     broker = open_paper_broker(
         PaperStateStore(state_dir / "paper_state.json"),
@@ -465,7 +472,8 @@ def build_paper_loop(
         fee_model=fees,
         slippage_bps=slippage_bps,
         allow_shorts=False,
-        fractional_shares=settings.fractional_shares,
+        fractional_shares=settings.fractional_shares and not live_mode,
+        broker_factory=broker_factory,
     )
     log = JsonlDecisionLog(state_dir / "decisions.jsonl", clock)
     executor = TradeExecutor(
@@ -494,4 +502,5 @@ def build_paper_loop(
         alert=alert,
         flatten_at=settings.flatten_time,
         heartbeat_path=state_dir / "heartbeat.json",
+        live_mode=live_mode,
     )
