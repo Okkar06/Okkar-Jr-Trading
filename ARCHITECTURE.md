@@ -18,6 +18,14 @@
 
 `build_paper_loop` wires a session: the risk state and the paper account are restored and reconciled from the state folder (`open_paper_broker`), and every decision is appended to a JSON-lines log with a `decision_id`. If a fill can't be saved, the broker raises `PaperStateSaveError` with the fill; the executor keeps the fill, turns the kill switch on and alerts. The executor checks the regime before sizing, so a refusal is logged with its real reason. `trading-bot paper --replay CSV` runs the loop on recorded bars with a `ReplayFeed` and a `FakeClock`. Live market data needs a real feed (ROADMAP 19); without one, `paper` still refuses.
 
+# Alerts and remote commands
+
+`trading_bot/alerts/telegram.py` sends alerts prefixed `[PAPER]` or `[LIVE]` to the one configured chat (`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, both `SecretStr`; without both, Telegram is off). `TelegramNotifier.send` is the `alert` callable for the executor and the paper loop. `TelegramCommands.poll`, run by `run_session` before each step through `on_poll`, answers that chat only, and only two commands:
+- `/status`: a read-only summary;
+- `/kill`: turns the kill switch on. It can never turn it off; only `reset-kill-switch --confirm` can.
+
+Anything else gets "Only /status and /kill are available." The transport talks to `api.telegram.org` only, over HTTPS with certificate checks and a timeout. Errors never contain the token, and a Telegram failure never stops trading work. A kill switch that is already on refuses new entries ("kill switch active") without flattening open positions; only a fresh drawdown breach triggers the emergency flatten.
+
 # Backtesting and validation
 
 `trading_bot/backtest/engine.py` runs a single-symbol backtest through the paper execution path: a `TradeExecutor` with an in-memory `PaperBroker` and `RiskEngine` (no state files). A signal at a bar's close enters at the next bar's open through `TradeExecutor.enter`, with the session regime and the spec's `allowed_regimes`. Exits go through `manage_bar`, including on the entry bar; the flatten time closes the position; a position left open at the end of a New York date or of the data closes at the last close through a reduce-only `ApprovedOrder`. So sizing, fees, the fee hurdle, regimes, the entry window, risk limits, trades per day, exact money and the exit rule are the paper ones. The report counts refused entries by reason (`skipped_by_reason`). The backtester is long-only.

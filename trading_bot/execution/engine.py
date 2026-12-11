@@ -88,6 +88,12 @@ class TradeExecutor:
         if when.tzinfo is None or when.utcoffset() is None:
             self._reject(symbol, "invalid market timestamp", {})
             return None
+        # Already on (for any reason): no new entries, open positions keep their
+        # exits. Before, this fell into the drawdown branch below, which logged
+        # "maximum drawdown" and emergency-flattened even after a manual /kill.
+        if self.risk.kill_switch:
+            self._reject(symbol, "kill switch active", {})
+            return None
         equity = self.broker.equity()
         peak = self.risk.record_equity(equity)
         if self.risk.update_drawdown(equity, peak):

@@ -44,6 +44,9 @@ class Settings(BaseModel):
     tiger_paper_account: SecretStr | None = None
     tiger_live_account: SecretStr | None = None
     tiger_private_key_path: str | None = None
+    # Telegram alerts (ROADMAP 14): the bot token and the one chat it answers.
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: SecretStr | None = None
 
     @field_validator("flatten_time")
     @classmethod
@@ -59,6 +62,8 @@ class Settings(BaseModel):
         "tiger_paper_account",
         "tiger_live_account",
         "tiger_private_key_path",
+        "telegram_bot_token",
+        "telegram_chat_id",
         mode="before",
     )
     @classmethod
