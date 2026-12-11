@@ -3,10 +3,11 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import date
 from pathlib import Path
 
 from trading_bot.backtest.engine import run_backtest
-from trading_bot.clock import FakeClock
+from trading_bot.clock import FakeClock, SystemClock
 from trading_bot.config.loaders import load_universe
 from trading_bot.config.settings import ROOT, Settings
 from trading_bot.data.csv_source import CSVDataSource
@@ -21,8 +22,9 @@ from trading_bot.intake.pipeline import (
 )
 from trading_bot.intake.registry import RegistryError
 from trading_bot.intake.registry import read as read_registry
+from trading_bot.market import ET
 from trading_bot.paper_loop import TIMEFRAMES, ReplayFeed, build_paper_loop, run_session
-from trading_bot.review.report import write_review
+from trading_bot.review.report import build_review, write_review
 from trading_bot.risk.engine import RiskEngine
 from trading_bot.risk.state import RiskStateStore
 from trading_bot.stages.config import find_stage, load_stages
@@ -111,8 +113,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="HUMAN ACTION: turn the persisted kill switch off (requires --confirm)",
     )
     reset.add_argument("--confirm", action="store_true")
-    review = sub.add_parser("review")
-    review.add_argument("--output", default="reports/end-of-day.md")
+    review = sub.add_parser("review", help="end-of-day review of a paper session")
+    review.add_argument("--date", help="New York date YYYY-MM-DD (default: today)")
+    review.add_argument("--state-dir", default="data", help="the paper session's state folder")
+    review.add_argument("--output", help="markdown file (default: reports/end-of-day-<date>.md)")
+    review.add_argument("--json", action="store_true", help="print the review as JSON")
     promotion = sub.add_parser("promotion_report")
     promotion.add_argument("--trading-days", type=int, default=0)
     promotion.add_argument("--trades", type=int, default=0)
@@ -212,14 +217,20 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, default=str))
         return 0 if result["result"] == "PASS" else 1
     if args.command == "review":
-        path = write_review(
-            args.output,
-            trades=[],
-            net_pnl=0,
-            fees=0,
-            strategy_results={},
-            issues=["No trade data source configured."],
-        )
+        try:
+            day = (
+                date.fromisoformat(args.date)
+                if args.date
+                else SystemClock().now().astimezone(ET).date()
+            )
+        except ValueError:
+            print("Refused: --date must be YYYY-MM-DD", file=sys.stderr)
+            return 2
+        review = build_review(args.state_dir, day)
+        if args.json:
+            print(json.dumps(review.to_dict(), indent=2))
+            return 0
+        path = write_review(args.output or f"reports/end-of-day-{day.isoformat()}.md", review)
         print(path)
         return 0
     settings = Settings.from_env()

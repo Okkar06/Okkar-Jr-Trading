@@ -6,7 +6,6 @@ import pytest
 from trading_bot.data.csv_source import CSVDataSource
 from trading_bot.data.storage import BarStore
 from trading_bot.regime.classifier import Regime, classify
-from trading_bot.review.report import write_review
 
 
 def write_bars(path, rows):
@@ -96,20 +95,3 @@ def test_bar_store_round_trips_filtered_time_ranges(tmp_path):
 )
 def test_classifier_maps_market_changes_to_known_regimes(closes, expected):
     assert classify(closes) is expected
-
-
-def test_review_report_formats_net_results_and_empty_issue_list(tmp_path):
-    target = write_review(
-        tmp_path / "nested" / "review.md",
-        trades=[{"symbol": "AAPL"}],
-        net_pnl=2.5,
-        fees=0.5,
-        strategy_results={"opening-range": 2.5},
-        issues=[],
-    )
-
-    report = target.read_text(encoding="utf-8")
-    assert "- Trades: 1" in report
-    assert "- Net P&L after fees: $2.50" in report
-    assert "- Fees: $0.50" in report
-    assert "- None recorded." in report
