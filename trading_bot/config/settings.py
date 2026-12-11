@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from datetime import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
@@ -44,6 +44,9 @@ class Settings(BaseModel):
     tiger_paper_account: SecretStr | None = None
     tiger_live_account: SecretStr | None = None
     tiger_private_key_path: str | None = None
+    # Whether Tiger's bar `time` marks the bar's open or close (ROADMAP 19).
+    # Unset = Tiger bars stay disabled until the human has verified it.
+    tiger_bar_time: Literal["open", "close"] | None = None
     # Telegram alerts (ROADMAP 14): the bot token and the one chat it answers.
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: SecretStr | None = None
@@ -62,6 +65,7 @@ class Settings(BaseModel):
         "tiger_paper_account",
         "tiger_live_account",
         "tiger_private_key_path",
+        "tiger_bar_time",
         "telegram_bot_token",
         "telegram_chat_id",
         mode="before",

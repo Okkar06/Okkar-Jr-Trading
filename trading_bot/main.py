@@ -7,8 +7,10 @@ import os
 # subprocess only launches the local dashboard, with a fixed argv and no shell.
 import subprocess  # nosec B404
 import sys
-from datetime import date
+import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any, NoReturn
 
 from trading_bot.backtest.engine import run_backtest
 from trading_bot.clock import FakeClock, SystemClock
@@ -84,8 +86,15 @@ def build_parser() -> argparse.ArgumentParser:
     paper.add_argument("--symbol", help="symbol to replay from the CSV")
     paper.add_argument(
         "--state-dir",
-        default="data/replay",
-        help="folder for the replay's paper/risk state and decision log",
+        default=None,
+        help="folder for paper/risk state and the decision log "
+        "(default: data for a live-feed session, data/replay for --replay)",
+    )
+    paper.add_argument(
+        "--no-news-check",
+        action="store_true",
+        help="run without the premarket LLM news check (by default it runs, and a "
+        "missing LLM key means SKIP for every symbol)",
     )
     paper.add_argument("--stage", default="Stage 1", help="stage from stages.yaml")
     backtest = sub.add_parser("backtest")
@@ -263,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "paper" and args.replay:
         return _paper_replay(args, active, settings)
+    if args.command == "paper":
+        return _paper_live(args, active, settings)
     raise RuntimeError(
         f"{args.command.title()} execution requires a configured real-time data feed and scheduler; "
         "no orders were submitted."
@@ -342,6 +353,105 @@ def _dashboard(args: argparse.Namespace) -> int:
     return subprocess.run(command, env=env, check=False).returncode
 
 
+def _paper_live(args: argparse.Namespace, active: list[str], settings: Settings) -> int:
+    """Paper trading on live Tiger bars for today's session (ROADMAP 19).
+    Orders are simulated by the PaperBroker; Tiger is read only. Anything
+    missing or mismatched refuses to start with RuntimeError ("... no orders
+    were submitted"), as `paper` always has (tests/safety/test_paper_loop.py)."""
+
+    def refuse(reason: str) -> NoReturn:
+        raise RuntimeError(f"Refused: {reason}; no orders were submitted.")
+
+    from trading_bot.ai.client import LLMClient
+    from trading_bot.alerts.telegram import status_text, telegram_from_settings
+    from trading_bot.data.tiger_feed import TigerBarFeed
+    from trading_bot.data.tiger_news import TigerHeadlines
+    from trading_bot.data.tiger_source import TigerDataSource
+    from trading_bot.execution.tiger import client_config
+    from trading_bot.market import is_trading_day, session_close, session_open
+    from trading_bot.premarket.job import check_watchlist
+
+    fees = _fee_model()
+    if fees.is_unconfigured:
+        refuse(ZERO_FEES_MESSAGE)
+    stage = find_stage(load_stages(), args.stage)
+    if stage.mode != "paper":
+        refuse(f"{stage.name} is not a paper stage")
+    if settings.tiger_bar_time is None:
+        refuse(
+            "set TIGER_BAR_TIME=open or close after checking Tiger's bar time "
+            "(docs/handoff/032-tiger-readonly.md, TODO 1)"
+        )
+    clock = SystemClock()
+    today = clock.now().astimezone(ET).date()
+    if not is_trading_day(today):
+        print(f"{today} is not a trading day; nothing to do.")
+        return 0
+    opens = datetime.combine(today, session_open(today), ET)
+    until = datetime.combine(today, session_close(today), ET) + timedelta(minutes=10)
+    if clock.now() >= until:
+        print("Today's session is over; nothing to do.")
+        return 0
+    try:
+        TigerBroker.connect(settings, "paper")  # account check (read only)
+        config = client_config(settings, "paper")
+        source = TigerDataSource.connect(config, bar_time=settings.tiger_bar_time)
+        headlines = TigerHeadlines.connect(config, clock)
+    except (TigerAccountError, TigerConfigError) as error:
+        refuse(str(error))
+    fees = fees.with_profit_multiple(stage.profit_to_fee_multiple)
+    specs = [load_spec(SPECS_DIR / f"{name}.yaml", _universe()) for name in active]
+    symbols = sorted(_universe())
+    news = None
+    if not args.no_news_check:
+        key = settings.xai_api_key if settings.llm_provider == "xai" else settings.openai_api_key
+        news = check_watchlist(
+            symbols, headlines, LLMClient(settings.llm_provider, api_key=key), clock=clock
+        )
+    holder: dict[str, Any] = {}
+    telegram = telegram_from_settings(
+        settings.telegram_bot_token,
+        settings.telegram_chat_id,
+        "paper",
+        RiskEngine(),  # replaced below by the session's own risk engine
+        lambda: holder["status"](),
+    )
+    feed = TigerBarFeed(source, symbols, specs[0].timeframe)
+    loop = build_paper_loop(
+        specs=specs,
+        symbols=symbols,
+        feed=feed,
+        clock=clock,
+        fees=fees,
+        state_dir=Path(args.state_dir or "data"),
+        starting_cash=stage.starting_equity,
+        settings=settings,
+        news=news,
+        alert=telegram[0].send if telegram else None,
+    )
+    holder["status"] = lambda: status_text(
+        "paper", loop.risk, loop.broker.equity(), loop.broker.positions()
+    )
+    if telegram:
+        telegram[1].risk = loop.risk  # /kill acts on this session's persisted state
+    for symbol in symbols:
+        loop.warm_up(symbol, feed.history(symbol, opens, clock.now()))
+    print(f"Paper session on Tiger bars until {until:%H:%M} ET. Ctrl+C to stop.")
+    run_session(
+        loop,
+        clock,
+        time.sleep,
+        until=until,
+        on_poll=telegram[1].poll if telegram else None,
+    )
+    review = build_review(Path(args.state_dir or "data"), today)
+    path = write_review(f"reports/end-of-day-{today.isoformat()}.md", review)
+    if telegram:
+        telegram[0].send(f"Session done: net P&L after fees ${review.net_pnl:.2f}, review {path}")
+    print(path)
+    return 0
+
+
 def _paper_replay(args: argparse.Namespace, active: list[str], settings: Settings) -> int:
     """Paper mode on recorded bars: the real paper loop, a ReplayFeed and a
     FakeClock that jumps through the session. State stays in --state-dir."""
@@ -367,7 +477,7 @@ def _paper_replay(args: argparse.Namespace, active: list[str], settings: Setting
         feed=feed,
         clock=clock,
         fees=fees,
-        state_dir=Path(args.state_dir),
+        state_dir=Path(args.state_dir or "data/replay"),
         starting_cash=stage.starting_equity,
         settings=settings,
     )
@@ -386,7 +496,7 @@ def _paper_replay(args: argparse.Namespace, active: list[str], settings: Setting
                 "total_fees": broker.total_fees,
                 "closed_trades": broker.closed_trades,
                 "kill_switch": loop.risk.kill_switch,
-                "decision_log": str(Path(args.state_dir) / "decisions.jsonl"),
+                "decision_log": str(Path(args.state_dir or "data/replay") / "decisions.jsonl"),
             },
             indent=2,
         )

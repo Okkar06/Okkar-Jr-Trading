@@ -223,7 +223,12 @@ def test_orders_stay_disabled() -> None:
 
 
 def test_only_the_tiger_modules_import_tigeropen() -> None:
-    allowed = {"trading_bot/execution/tiger.py", "trading_bot/data/tiger_source.py"}
+    # The broker-tigeropen skill: only data/tiger_*.py and the Tiger broker module.
+    allowed = {
+        "trading_bot/execution/tiger.py",
+        "trading_bot/data/tiger_source.py",
+        "trading_bot/data/tiger_news.py",
+    }
     found = set()
     for path in (ROOT / "trading_bot").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -234,7 +239,11 @@ def test_only_the_tiger_modules_import_tigeropen() -> None:
                 names = [node.module]
             if any(name.split(".")[0] == "tigeropen" for name in names):
                 found.add(path.relative_to(ROOT).as_posix())
-    assert found == allowed
+    assert found <= allowed
+    assert all(
+        name == "trading_bot/execution/tiger.py" or name.startswith("trading_bot/data/tiger_")
+        for name in found
+    )
 
 
 # --- Market data ------------------------------------------------------------------------------

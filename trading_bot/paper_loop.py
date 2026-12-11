@@ -203,6 +203,30 @@ class PaperLoop:
         self._log("*", "PREMARKET", status, {"date": today.isoformat()}, status)
         return True
 
+    def warm_up(self, symbol: str, bars: Iterable[dict[str, Any]]) -> int:
+        """Feed today's earlier bars to the indicators without trading on
+        them (a session started or restarted mid-day). Returns the count.
+        Runs the premarket check for the date first, as on_bar would."""
+        if symbol not in self.history:
+            return 0
+        count = 0
+        for bar in bars:
+            day = bar["timestamp"].astimezone(ET).date()
+            if day != self.day:
+                self.start_day(day)
+            if not self.trading_today:
+                continue
+            self.history[symbol].append(bar)
+            for spec in self.specs:
+                try:
+                    self.evaluators[(spec.name, symbol)].update(bar)
+                except (ValueError, TypeError, KeyError):
+                    continue
+            count += 1
+        if count:
+            self._log(symbol, "WARMUP", f"{count} earlier bars loaded", {}, "no trading on them")
+        return count
+
     def step(self) -> int:
         """Process every bar the feed has completed by now. Returns the count."""
         now = self.clock.now()
