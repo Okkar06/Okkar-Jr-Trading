@@ -5,6 +5,7 @@ Every YAML config has one pydantic schema here or next to its owner:
   - universe.yaml    -> UniverseConfig (this module)
   - regime.yaml      -> RegimeConfig (this module)
   - backtest.yaml    -> BacktestConfig (this module)
+  - llm.yaml         -> LLMConfig (this module)
   - fees.yaml        -> trading_bot.fees.TigerFeeConfig
   - stages.yaml      -> trading_bot.stages.config.StagesConfig
 Unknown keys, missing keys and wrong types are errors (fail closed): a bad
@@ -18,6 +19,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -28,6 +30,10 @@ RISK_LIMITS_FILE = CONFIG_DIR / "risk_limits.yaml"
 UNIVERSE_FILE = CONFIG_DIR / "universe.yaml"
 REGIME_FILE = CONFIG_DIR / "regime.yaml"
 BACKTEST_FILE = CONFIG_DIR / "backtest.yaml"
+LLM_FILE = CONFIG_DIR / "llm.yaml"
+
+# The only hosts the advisory LLM may be called on (security skill: network).
+ALLOWED_LLM_HOSTS = frozenset({"api.openai.com", "api.x.ai"})
 
 Fraction = Annotated[float, Field(gt=0, le=1, allow_inf_nan=False)]
 _SYMBOL = re.compile(r"^[A-Z][A-Z0-9]{0,9}(\.[A-Z])?$")
@@ -98,6 +104,33 @@ class BacktestConfig(_Strict):
     walk_forward: WalkForwardConfig
     min_trades: int = Field(ge=1)
     max_fee_skipped_pct: float = Field(ge=0, le=100, allow_inf_nan=False)
+
+
+class LLMProviderConfig(_Strict):
+    base_url: str
+    model: str = Field(min_length=1, max_length=100)
+
+    @field_validator("base_url")
+    @classmethod
+    def _allowlisted_https(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme != "https" or parsed.hostname not in ALLOWED_LLM_HOSTS:
+            raise ValueError(f"LLM base_url must be https on {sorted(ALLOWED_LLM_HOSTS)}")
+        if parsed.username or parsed.password or parsed.port not in (None, 443):
+            raise ValueError("LLM base_url must not carry credentials or a custom port")
+        return value
+
+
+class LLMConfig(_Strict):
+    providers: dict[str, LLMProviderConfig]
+    timeout_seconds: float = Field(gt=0, le=60, allow_inf_nan=False)
+    max_headlines: int = Field(ge=1, le=50)
+    max_headline_chars: int = Field(ge=20, le=2000)
+    max_reason_chars: int = Field(ge=20, le=2000)
+
+
+def load_llm(path: str | Path = LLM_FILE) -> LLMConfig:
+    return LLMConfig.model_validate(load_yaml(path))
 
 
 def load_backtest(path: str | Path = BACKTEST_FILE) -> BacktestConfig:

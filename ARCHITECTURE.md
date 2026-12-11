@@ -18,6 +18,10 @@
 
 `build_paper_loop` wires a session: the risk state and the paper account are restored and reconciled from the state folder (`open_paper_broker`), and every decision is appended to a JSON-lines log with a `decision_id`. If a fill can't be saved, the broker raises `PaperStateSaveError` with the fill; the executor keeps the fill, turns the kill switch on and alerts. The executor checks the regime before sizing, so a refusal is logged with its real reason. `trading-bot paper --replay CSV` runs the loop on recorded bars with a `ReplayFeed` and a `FakeClock`. Live market data needs a real feed (ROADMAP 19); without one, `paper` still refuses.
 
+# Premarket news check
+
+`trading_bot/premarket/job.py` (`check_watchlist`, injected clock) asks the advisory LLM once per symbol per New York date whether to SKIP it, and passes the answers to the paper loop as `news`, where they can only block a signal. `trading_bot/ai/client.py` sends only the symbol and the headlines, cleaned first: text only, no control characters, at most `max_headlines`, each cut to `max_headline_chars`. The answer must match `{decision: OK|SKIP, reason, confidence}` exactly, with a reason of at most `max_reason_chars`; anything else, any error or a missing key gives SKIP. The model, the HTTPS base URL, the timeout and the limits come from `trading_bot/config/llm.yaml`, and the URL's host must be in `ALLOWED_LLM_HOSTS` (`api.openai.com`, `api.x.ai`).
+
 # Alerts and remote commands
 
 `trading_bot/alerts/telegram.py` sends alerts prefixed `[PAPER]` or `[LIVE]` to the one configured chat (`TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, both `SecretStr`; without both, Telegram is off). `TelegramNotifier.send` is the `alert` callable for the executor and the paper loop. `TelegramCommands.poll`, run by `run_session` before each step through `on_poll`, answers that chat only, and only two commands:
@@ -36,7 +40,7 @@ The registry (`trading_bot/strategies/registry.yaml`) has a strict schema in `tr
 
 # Configuration
 
-Every YAML config is loaded through a strict pydantic schema: unknown keys, missing keys and wrong types are errors, so the bot does not start on a bad file. The schemas are `risk_limits.yaml`, `universe.yaml`, `regime.yaml` and `backtest.yaml` in `trading_bot/config/loaders.py`, `fees.yaml` in `TigerFeeConfig`, and `stages.yaml` in `StagesConfig`. The YAML files and `Settings` are the single source of the defaults; code takes its defaults from them. Secrets (`OPENAI_API_KEY`, `XAI_API_KEY`, `TIGER_ID`, `TIGER_PAPER_ACCOUNT`, `TIGER_LIVE_ACCOUNT`) are `SecretStr` fields on `Settings`, so they never appear in repr or logs.
+Every YAML config is loaded through a strict pydantic schema: unknown keys, missing keys and wrong types are errors, so the bot does not start on a bad file. The schemas are `risk_limits.yaml`, `universe.yaml`, `regime.yaml`, `backtest.yaml` and `llm.yaml` in `trading_bot/config/loaders.py`, `fees.yaml` in `TigerFeeConfig`, and `stages.yaml` in `StagesConfig`. The YAML files and `Settings` are the single source of the defaults; code takes its defaults from them. Secrets (`OPENAI_API_KEY`, `XAI_API_KEY`, `TIGER_ID`, `TIGER_PAPER_ACCOUNT`, `TIGER_LIVE_ACCOUNT`) are `SecretStr` fields on `Settings`, so they never appear in repr or logs.
 
 # Time and calendar
 
