@@ -27,7 +27,7 @@ dev = [
   "hypothesis>=6.170,<7",
   "time-machine>=3.6,<4",
   # ruff is pinned exactly: its default rule set changes between releases.
-  "ruff==0.17.6",
+  "ruff==0.17.7",
   "mypy>=2.4,<3",
   "types-PyYAML>=6.0.12",
   "bandit>=1.9,<2",
